@@ -1,5 +1,5 @@
 /* Sổ Chi Tiêu Gia Đình — giao diện OpenDesign, dữ liệu Google Sheet qua Apps Script */
-import * as api from './api.js?v=20261127a';
+import * as api from './api.js';
 
 (function () {
   'use strict';
@@ -30,7 +30,9 @@ import * as api from './api.js?v=20261127a';
     { id: 'other', label: 'Khác', group: 'spend', color: 'var(--chart-6)' },
     { id: 'lend', label: 'Cho vay', group: 'debt', color: 'var(--chart-10)', auto: true },
     { id: 'repay', label: 'Trả nợ', group: 'debt', color: 'var(--chart-12)', auto: true },
-    { id: 'loan_interest', label: 'Lãi đi vay', group: 'debt', color: 'var(--chart-5)', auto: true }
+    { id: 'loan_interest', label: 'Lãi đi vay', group: 'debt', color: 'var(--chart-5)', auto: true },
+    { id: 'asset_buy', label: 'Mua tài sản', group: 'invest', color: 'var(--chart-4)', auto: true },
+    { id: 'child_spend', label: 'Chi cho con', group: 'spend', color: 'var(--chart-9)', auto: true }
   ];
 
   var INCOME_CATEGORIES = [
@@ -43,14 +45,18 @@ import * as api from './api.js?v=20261127a';
     { id: 'refund', label: 'Hoàn tiền', group: 'other', color: 'var(--chart-7)' },
     { id: 'collect', label: 'Thu nợ', group: 'other', color: 'var(--chart-8)', auto: true },
     { id: 'borrow', label: 'Đi vay', group: 'other', color: 'var(--chart-9)', auto: true },
-    { id: 'loan_interest', label: 'Lãi cho vay', group: 'income', color: 'var(--chart-4)', auto: true }
+    { id: 'loan_interest', label: 'Lãi cho vay', group: 'income', color: 'var(--chart-4)', auto: true },
+    { id: 'asset_sell', label: 'Bán tài sản', group: 'invest', color: 'var(--chart-4)', auto: true },
+    { id: 'child_contribution', label: 'Con đóng góp', group: 'other', color: 'var(--chart-6)', auto: true },
+    { id: 'child_refund', label: 'Hoàn tiền từ con', group: 'other', color: 'var(--chart-7)', auto: true }
   ];
 
   var CATEGORY_GROUP_LABELS = {
     spend: 'Chi tiêu',
     debt: 'Nợ & tài sản',
     income: 'Thu nhập',
-    other: 'Tiền vào khác'
+    other: 'Tiền vào khác',
+    invest: 'Tài sản'
   };
 
   function categoryList(kind) {
@@ -89,6 +95,12 @@ import * as api from './api.js?v=20261127a';
     return categoryGroup(e.category || 'other', 'expenses') === 'spend';
   }
 
+  function isRefundedChildSpend(e) {
+    if (!e.childRequestId) return false;
+    var req = state.data.childRequests.filter(function (r) { return r.id === e.childRequestId; })[0];
+    return !!req && req.status === 'refunded';
+  }
+
   function isDebtExpense(e) {
     return categoryGroup(e.category || 'other', 'expenses') === 'debt';
   }
@@ -122,20 +134,35 @@ import * as api from './api.js?v=20261127a';
     trash: '<path d="M4 7h16"/><path d="M9.2 7V4.4h5.6V7"/><path d="M6.4 7l.8 13h9.6l.8-13"/><path d="M10 11v5M14 11v5"/>',
     pencil: '<path d="M4 20h4L19.2 8.8a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.6 6.4 4 4"/>',
     more: '<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
-    alert: '<path d="M12 4 3.2 20h17.6L12 4Z"/><path d="M12 10.2v4"/><path d="M12 17.3v.1"/>',
+    alert: '<path d="M12 4 3.2 20h17.6L12 4Z"/><path d="M12 10.4v4.6"/><path d="M12 17.9v.1"/>',
     user: '<circle cx="12" cy="8" r="3.5"/><path d="M5.2 20c.8-3.5 3.5-5.4 6.8-5.4s6 1.9 6.8 5.4"/>',
     logout: '<path d="M14 5H6.5a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1H14"/><path d="M17 8.4 20.6 12 17 15.6"/><path d="M10.2 12h10.2"/>',
     info: '<circle cx="12" cy="12" r="8.4"/><path d="M12 11v5"/><path d="M12 8.1v.1"/>',
-    coin: '<ellipse cx="12" cy="7.5" rx="6.5" ry="3"/><path d="M5.5 7.5v4c0 1.7 2.9 3 6.5 3s6.5-1.3 6.5-3v-4"/><path d="M5.5 11.5v4c0 1.7 2.9 3 6.5 3s6.5-1.3 6.5-3v-4"/>',
+    coin: '<rect x="3.4" y="6.6" width="17.2" height="10.8" rx="2.4"/><circle cx="12" cy="12" r="2.6"/>',
     arrowRight: '<path d="M9 6l6 6-6 6"/>',
     arrowLeft: '<path d="M15 6l-6 6 6 6"/>',
     search: '<circle cx="10.8" cy="10.8" r="6.4"/><path d="m15.6 15.6 4.4 4.4"/>',
     bolt: '<path d="M13 2.5 4.5 14H11l-1 7.5L19.5 10H13z"/>',
-    loan: '<path d="M3.5 7A2.5 2.5 0 0 1 6 4.5h13.5v15H6A2.5 2.5 0 0 1 3.5 17z"/><path d="M20 10h-5.5a2 2 0 0 0 0 4H20"/>',
+    loan: '<path d="M4.6 9.2h12.4"/><path d="m13.6 5.8 3.4 3.4-3.4 3.4"/><path d="M19.4 14.8H7"/><path d="m10.4 11.4-3.4 3.4 3.4 3.4"/>',
     report: '<path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/>',
     download: '<path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 20h14"/>',
     eye: '<path d="M2.8 12S6.4 5.6 12 5.6 21.2 12 21.2 12 17.6 18.4 12 18.4 2.8 12 2.8 12Z"/><circle cx="12" cy="12" r="3.1"/>',
-    eyeOff: '<path d="m3 3 18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 6.5A10 10 0 0 1 12 6.2c5.6 0 9.2 5.8 9.2 5.8a17.5 17.5 0 0 1-3.4 4.1"/><path d="M6.6 6.6C3.9 8.4 2.8 12 2.8 12s3.6 6.4 9.2 6.4c1.8 0 3.2-.4 4.4-1.1"/>'
+    eyeOff: '<path d="m3 3 18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 6.5A10 10 0 0 1 12 6.2c5.6 0 9.2 5.8 9.2 5.8a17.5 17.5 0 0 1-3.4 4.1"/><path d="M6.6 6.6C3.9 8.4 2.8 12 2.8 12s3.6 6.4 9.2 6.4c1.8 0 3.2-.4 4.4-1.1"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+    assets: '<path d="M4 8.2 12 4l8 4.2v7.6L12 20l-8-4.2z"/><path d="M4 8.2 12 13l8-4.8"/><path d="M12 13v7"/>',
+    market: '<path d="M3.8 19.4V4.8"/><path d="M3.8 19.4h16.6"/><path d="m6.4 15.8 3.6-4.2 2.8 2.6 4.6-6"/><path d="M14.2 8h3.2v3.2"/>',
+    child: '<circle cx="7.9" cy="7.8" r="2.4"/><path d="M4 19.4c.5-2.9 2-4.6 3.9-4.6s3.4 1.7 3.9 4.6"/><circle cx="17.3" cy="13.6" r="1.6"/><path d="M14.6 19.4c.4-1.9 1.4-3 2.7-3s2.3 1.1 2.7 3"/>',
+    moreTabs: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
+    gold: '<path d="M8.8 9.6 7.8 7.4h8.4l-1 2.2"/><path d="M6.6 16.8 8.8 9.6h6.4l2.2 7.2z"/>',
+    realestate: '<path d="M4.6 20V7.6l5.4-2.4V20"/><path d="M10 20V10.8l9.4 3.2V20"/><path d="M3.2 20h17.6"/>',
+    stock: '<path d="M8.4 5.4v13.2"/><rect x="6.4" y="8.6" width="4" height="6.4" rx="1"/><path d="M16.2 8.4v11"/><rect x="14.2" y="11.2" width="4" height="5.6" rx="1"/>',
+    fund: '<circle cx="12" cy="12" r="8.2"/><path d="M12 3.8V12"/><path d="M12 12h8.2"/><path d="M12 12 5.7 16.7"/>',
+    saving: '<path d="m3.8 9.2 8.2-5 8.2 5"/><path d="M5.5 10v8M9.8 10v8M14.2 10v8M18.5 10v8"/><path d="M3.5 20h17"/>',
+    crypto: '<circle cx="12" cy="12" r="8.4"/><path d="M9.5 7.8h4.2a2.4 2.4 0 0 1 0 4.8H9.5"/><path d="M9.5 12.6h4.8a2.4 2.4 0 0 1 0 4.8H9.5"/><path d="M11 6v2M13 17.4v2"/>',
+    vehicle: '<path d="m4 10 1.6-4h12.8L20 10"/><path d="M3.5 10h17v6.2h-17z"/><circle cx="7.2" cy="16.8" r="1.6"/><circle cx="16.8" cy="16.8" r="1.6"/><path d="M7.2 16.8h9.6"/>',
+    gift: '<path d="M4 10h16v10H4z"/><path d="M3 6.5h18V10H3z"/><path d="M12 6.5V20"/><path d="M12 6.5C9.8 6.5 8 5.4 8 4s1.2-2 2.4-1.2C11.4 3.4 12 6.5 12 6.5ZM12 6.5c2.2 0 4-1.1 4-2.5s-1.2-2-2.4-1.2C12.6 3.4 12 6.5 12 6.5Z"/>',
+    refresh: '<path d="M20 11a8 8 0 0 0-14.7-4L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.7 4L21 15"/><path d="M21 20v-5h-5"/>',
+    chevron: '<path d="m9 6 6 6-6 6"/>'
   };
 
   function icon(name, size) {
@@ -254,8 +281,30 @@ import * as api from './api.js?v=20261127a';
     user: null,
     profile: null,
     members: [],
-    data: { incomes: [], expenses: [], loans: [], loanPayments: [], budgets: [] },
+    adults: [],
+    data: {
+      incomes: [], expenses: [], loans: [], loanPayments: [], budgets: [],
+      assets: [], assetTrades: [], children: [], allowances: [], childRequests: [],
+      contributions: [], market: null, audit: [], fakeBalance: 0, fakeBalanceNote: ''
+    },
     view: 'overview',
+    childMode: false,
+    restricted: false,
+    decoyNote: '',
+    childId: null,
+    childPreview: false,
+    childReturnView: null,
+    assetFilter: 'all',
+    assetSearch: '',
+    editingAssetTrade: null,
+    assetsVisible: false,
+    assetsTimer: null,
+    marketTab: 'gold',
+    marketTerm: '12',
+    featureType: null,
+    featureId: null,
+    featureChildId: null,
+    featureTradeKind: null,
     filter: 'all',
     filters: {
       income: { person: 'all', preset: 'all', from: '', to: '', category: 'all', q: '' },
@@ -352,6 +401,52 @@ import * as api from './api.js?v=20261127a';
     setBalanceVisible(!state.balanceVisible);
   }
 
+  function assetValueHtml(value, format) {
+    if (!state.assetsVisible) return maskedMoney();
+    return format === 'signed' ? signedMoney(value) : money(value);
+  }
+
+  function assetEyeButton(modifier) {
+    var label = state.assetsVisible ? 'Ẩn giá trị tài sản' : 'Hiện giá trị tài sản';
+    var cls = 'balance-eye' + (modifier ? ' ' + modifier : '');
+    return '<button class="' + cls + '" type="button" data-act="toggle-assets" ' +
+      'aria-pressed="' + (state.assetsVisible ? 'true' : 'false') + '" ' +
+      'aria-label="' + label + '" title="' + label + '">' +
+      icon(state.assetsVisible ? 'eyeOff' : 'eye', modifier ? 16 : 18) + '</button>';
+  }
+
+  function paintAssetDom() {
+    $$('[data-asset-amount]').forEach(function (el) {
+      var value = Number(el.getAttribute('data-value') || 0);
+      var format = el.getAttribute('data-format') || 'plain';
+      el.innerHTML = assetValueHtml(value, format);
+      el.classList.toggle('is-masked', !state.assetsVisible);
+    });
+    $$('[data-act="toggle-assets"]').forEach(function (btn) {
+      var label = state.assetsVisible ? 'Ẩn giá trị tài sản' : 'Hiện giá trị tài sản';
+      btn.setAttribute('aria-pressed', state.assetsVisible ? 'true' : 'false');
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+      btn.innerHTML = icon(state.assetsVisible ? 'eyeOff' : 'eye', btn.classList.contains('asset-eye--stat') ? 16 : 18);
+    });
+  }
+
+  function setAssetsVisible(visible) {
+    state.assetsVisible = !!visible;
+    if (state.assetsTimer) {
+      clearTimeout(state.assetsTimer);
+      state.assetsTimer = null;
+    }
+    if (state.assetsVisible) {
+      state.assetsTimer = setTimeout(function () {
+        state.assetsTimer = null;
+        state.assetsVisible = false;
+        paintAssetDom();
+      }, BALANCE_REVEAL_MS);
+    }
+    paintAssetDom();
+  }
+
   function compute() {
     var data = state.data;
     var purchased = data.expenses.filter(function (e) { return e.status === 'purchased'; });
@@ -370,7 +465,9 @@ import * as api from './api.js?v=20261127a';
     var monthExpenses = purchased.filter(function (e) { return sameMonth(e.purchasedAt); });
     var monthIn = monthIncome.filter(isRealIncome).reduce(function (s, i) { return s + i.amount; }, 0);
     var monthOtherIn = monthIncome.filter(isOtherIncome).reduce(function (s, i) { return s + i.amount; }, 0);
-    var monthOut = monthExpenses.filter(isConsumptionExpense).reduce(function (s, e) { return s + e.amount; }, 0);
+    var monthOut = monthExpenses.filter(function (e) {
+      return isConsumptionExpense(e) && !isRefundedChildSpend(e);
+    }).reduce(function (s, e) { return s + e.amount; }, 0);
     var monthDebt = monthExpenses.filter(isDebtExpense).reduce(function (s, e) { return s + e.amount; }, 0);
     var me = state.user;
     var urgentNeedAck = purchased.filter(function (e) {
@@ -384,10 +481,126 @@ import * as api from './api.js?v=20261127a';
       pending: pending, approved: approved,
       monthIn: monthIn, monthOtherIn: monthOtherIn, monthOut: monthOut, monthDebt: monthDebt,
       monthInCount: monthIncome.filter(isRealIncome).length,
-      monthOutCount: monthExpenses.filter(isConsumptionExpense).length,
+      monthOutCount: monthExpenses.filter(function (e) { return isConsumptionExpense(e) && !isRefundedChildSpend(e); }).length,
       monthDebtCount: monthExpenses.filter(isDebtExpense).length,
       urgentNeedAck: urgentNeedAck, urgentDisputed: urgentDisputed
     };
+  }
+
+  var ASSET_TYPES = {
+    gold: { label: 'Vàng', icon: 'gold', color: 'var(--chart-3)' },
+    realestate: { label: 'Bất động sản', icon: 'realestate', color: 'var(--chart-1)' },
+    stock: { label: 'Chứng khoán', icon: 'stock', color: 'var(--chart-4)' },
+    fund: { label: 'Chứng chỉ quỹ', icon: 'fund', color: 'var(--chart-2)' },
+    saving: { label: 'Tiết kiệm', icon: 'saving', color: 'var(--chart-9)' },
+    crypto: { label: 'Crypto', icon: 'crypto', color: 'var(--chart-5)' },
+    vehicle: { label: 'Xe / tài sản lớn', icon: 'vehicle', color: 'var(--chart-6)' },
+    other: { label: 'Khác', icon: 'assets', color: 'var(--chart-7)' }
+  };
+
+  function assetTypeMeta(type) {
+    return ASSET_TYPES[type] || ASSET_TYPES.other;
+  }
+
+  function findAsset(id) {
+    return state.data.assets.filter(function (a) { return a.id === id; })[0];
+  }
+
+  function findAssetTrade(id) {
+    return state.data.assetTrades.filter(function (t) { return t.id === id; })[0];
+  }
+
+  function findChild(id) {
+    return state.data.children.filter(function (c) { return c.id === id; })[0];
+  }
+
+  function fmtQty(value) {
+    var n = Number(value) || 0;
+    return n.toLocaleString('vi-VN', { maximumFractionDigits: 4 });
+  }
+
+  function assetValue(asset) {
+    return (Number(asset.quantity) || 0) * (Number(asset.price) || 0);
+  }
+
+  function assetUnrealized(asset) {
+    return assetValue(asset) - (Number(asset.cost) || 0);
+  }
+
+  function assetSignedText(value) {
+    return state.assetsVisible ? (value >= 0 ? '+' + money(value) : '−' + money(value)) : maskedMoney();
+  }
+
+  function assetReserved(asset) {
+    return state.data.assetTrades.filter(function (t) {
+      return t.assetId === asset.id && t.kind === 'sell' && (t.status === 'pending' || t.status === 'approved');
+    }).reduce(function (sum, t) { return sum + (Number(t.quantity) || 0); }, 0);
+  }
+
+  function assetMetrics() {
+    var list = state.data.assets || [];
+    var totalValue = 0, totalCost = 0, realized = 0;
+    list.forEach(function (a) {
+      totalValue += assetValue(a);
+      totalCost += Number(a.cost) || 0;
+      realized += Number(a.realized) || 0;
+    });
+    var cash = compute().balance;
+    var loans = loanTotals();
+    return {
+      count: list.filter(function (a) { return a.quantity > 0; }).length,
+      totalValue: totalValue,
+      totalCost: totalCost,
+      unrealized: totalValue - totalCost,
+      realized: realized,
+      cash: cash,
+      receivable: loans.receivable || 0,
+      payable: loans.payable || 0,
+      netWorth: cash + totalValue + (loans.receivable || 0) - (loans.payable || 0)
+    };
+  }
+
+  function childMetrics(childId) {
+    var list = state.data.allowances.filter(function (a) { return a.childId === childId; });
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var active = list.filter(function (a) {
+      if (!a.expiresAt) return true;
+      var d = toDate(a.expiresAt);
+      return d && d.getTime() >= today.getTime();
+    }).sort(function (a, b) {
+      var aExp = a.expiresAt || '';
+      var bExp = b.expiresAt || '';
+      if (!aExp && bExp) return 1;
+      if (aExp && !bExp) return -1;
+      return String(aExp).localeCompare(String(bExp)) || String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
+    var expired = list.filter(function (a) {
+      if (!a.expiresAt) return false;
+      var d = toDate(a.expiresAt);
+      return d && d.getTime() < today.getTime();
+    });
+    var total = active.reduce(function (s, a) { return s + (Number(a.amount) || 0); }, 0);
+    var used = list.reduce(function (s, a) { return s + (Number(a.used) || 0); }, 0);
+    var activeUsed = active.reduce(function (s, a) { return s + (Number(a.used) || 0); }, 0);
+    var expiredUsed = expired.reduce(function (s, a) { return s + (Number(a.used) || 0); }, 0);
+    var reserved = state.data.childRequests.filter(function (r) {
+      return r.childId === childId && (r.status === 'pending' || r.status === 'approved');
+    }).reduce(function (s, r) {
+      return s + (r.allocations || []).reduce(function (sum, d) { return sum + (Number(d.amount) || 0); }, 0);
+    }, 0);
+    var contributed = state.data.contributions.filter(function (c) {
+      return c.childId === childId && c.status === 'received';
+    }).reduce(function (s, c) { return s + (Number(c.amount) || 0); }, 0);
+    return {
+      total: total, used: used, activeUsed: activeUsed, expiredUsed: expiredUsed,
+      reserved: reserved, available: Math.max(0, total - activeUsed - reserved),
+      expired: expired.reduce(function (s, a) { return s + Math.max(0, (Number(a.amount) || 0) - (Number(a.used) || 0)); }, 0),
+      contributed: contributed, active: active, expiredList: expired
+    };
+  }
+
+  function assetFlowCategory(kind) {
+    return kind === 'buy' ? 'asset_buy' : 'asset_sell';
   }
 
   function todoList() {
@@ -420,28 +633,49 @@ import * as api from './api.js?v=20261127a';
     toast((err && err.message) || 'Không lưu được. Kiểm tra kết nối mạng rồi thử lại.', true);
   }
 
-  function navItems() {
-    return [
+  function navItems(mode) {
+    if (state.restricted) {
+      return [{ id: 'restricted', label: 'Chế độ xem', icon: 'lock' }];
+    }
+    if (state.childMode) {
+      return [
+        { id: 'child-home', label: 'Của con', icon: 'child' },
+        { id: 'child-contribute', label: 'Đóng góp', icon: 'gift' }
+      ];
+    }
+    var all = [
       { id: 'overview', label: 'Tổng quan', icon: 'overview' },
       { id: 'income', label: 'Thu nhập', icon: 'income' },
       { id: 'expenses', label: 'Chi tiêu', icon: 'expenses', badge: todoList().length },
       { id: 'loans', label: 'Vay nợ', icon: 'loan', badge: loanDueCount() },
+      { id: 'assets', label: 'Tài sản', icon: 'assets' },
+      { id: 'market', label: 'Thị trường', icon: 'market' },
+      { id: 'children', label: 'Con', icon: 'child', badge: state.data.childRequests.filter(function (r) { return r.status === 'pending' || r.status === 'approved'; }).length },
       { id: 'report', label: 'Báo cáo', icon: 'report' }
     ];
+    if (mode === 'tab') {
+      return all.filter(function (item) { return ['overview', 'income', 'expenses', 'assets'].indexOf(item.id) !== -1; })
+        .concat([{ id: 'more', label: 'Thêm', icon: 'moreTabs', more: true }]);
+    }
+    return all;
   }
 
   function navMarkup(mode) {
-    var items = navItems();
+    var items = navItems(mode);
     return items.map(function (item) {
+      var active = item.more
+        ? ['loans', 'report', 'market', 'children'].indexOf(state.view) !== -1
+        : state.view === item.id;
       if (mode === 'side') {
         return '<button class="side-link" type="button" data-act="nav" data-view="' + item.id + '"' +
-          (state.view === item.id ? ' aria-current="page"' : '') + '>' +
+          (active ? ' aria-current="page"' : '') + '>' +
           icon(item.icon, 19) + '<span>' + item.label + '</span>' +
           (item.badge ? '<span class="nav-badge">' + item.badge + '</span>' : '') +
           '</button>';
       }
-      return '<button class="tab" type="button" data-act="nav" data-view="' + item.id + '"' +
-        (state.view === item.id ? ' aria-current="page"' : '') + '>' +
+      return '<button class="tab" type="button" ' +
+        (item.more ? 'data-act="open-more"' : 'data-act="nav" data-view="' + item.id + '"') +
+        (active ? ' aria-current="page"' : '') + '>' +
         icon(item.icon, 22) + '<span>' + item.label + '</span>' +
         (item.badge ? '<span class="nav-badge">' + item.badge + '</span>' : '') +
         '</button>';
@@ -451,6 +685,7 @@ import * as api from './api.js?v=20261127a';
   function renderNav() {
     var side = $('#sideNav');
     var tab = $('#tabbar');
+    document.body.classList.toggle('is-child-mode', state.childMode);
     if (side) side.innerHTML = navMarkup('side');
     if (tab) tab.innerHTML = navMarkup('tab');
     var sideUser = $('#sideUser');
@@ -564,7 +799,7 @@ import * as api from './api.js?v=20261127a';
     var html = '<article class="req-card' + (closed ? ' is-closed' : '') + (e.urgent ? ' is-urgent' : '') + '" data-open="' + e.id + '">';
     html += '<div class="req-head"><div class="req-title-wrap">' +
       '<button class="req-title req-open" type="button" data-act="open-request" data-id="' + e.id + '">' + esc(e.title) + '</button>' +
-      pill(e.status) + urgentPill(e) + '</div>' +
+      pill(e.status) + urgentPill(e) + (isRefundedChildSpend(e) ? statusChip('Đã hoàn tiền', 'ok') : '') + '</div>' +
       '<span class="req-amount">' + money(e.amount) + '</span></div>';
     html += '<p class="req-reason od-clamp-2">' + esc(e.reason) + '</p>';
     html += '<div class="req-meta"><span>' + esc(nameOf(e.requester)) + ' gửi · ' + relTime(e.created) + '</span>' +
@@ -681,7 +916,7 @@ import * as api from './api.js?v=20261127a';
     var totals = {};
     state.data.expenses.forEach(function (e) {
       if (e.status !== 'purchased' || !e.purchasedAt || !inThisMonth(e.purchasedAt)) return;
-      if (!isConsumptionExpense(e)) return;
+      if (!isConsumptionExpense(e) || isRefundedChildSpend(e)) return;
       var id = e.category || 'other';
       totals[id] = (totals[id] || 0) + e.amount;
     });
@@ -793,7 +1028,7 @@ import * as api from './api.js?v=20261127a';
     if (!budgets.length) return '';
     var spent = {};
     state.data.expenses.forEach(function (e) {
-      if (e.status !== 'purchased' || !isConsumptionExpense(e) || !inThisMonth(e.purchasedAt)) return;
+      if (e.status !== 'purchased' || !isConsumptionExpense(e) || isRefundedChildSpend(e) || !inThisMonth(e.purchasedAt)) return;
       spent[e.category] = (spent[e.category] || 0) + e.amount;
     });
     var rows = budgets.map(function (b) {
@@ -873,6 +1108,7 @@ import * as api from './api.js?v=20261127a';
       (c.monthDebt ? ' · nợ ' + money(c.monthDebt) : '') + '</span></article>';
     html += '</div>';
 
+    html += assetOverviewCard();
     html += loanOverviewCard();
     html += budgetOverviewCard();
 
@@ -1297,12 +1533,1273 @@ import * as api from './api.js?v=20261127a';
     return html;
   }
 
+  /* ========================= WEALTH: ASSETS ========================= */
+
+  var ASSET_TRADE_LABELS = {
+    pending: { label: 'Chờ duyệt', tone: 'wait' },
+    approved: { label: 'Đã duyệt, chờ xác nhận', tone: 'info' },
+    done: { label: 'Đã hoàn tất', tone: 'ok' },
+    rejected: { label: 'Từ chối', tone: 'bad' },
+    cancelled: { label: 'Đã huỷ', tone: 'muted' }
+  };
+
+  function statusChip(label, tone, iconName) {
+    return '<span class="mini-status is-' + (tone || 'muted') + '">' +
+      (iconName ? icon(iconName, 12) : '') + esc(label) + '</span>';
+  }
+
+  function approvalPeople() {
+    if (state.members && state.members.length) return state.members;
+    return state.adults || [];
+  }
+
+  function approvalChipsHtml(agreedMap) {
+    return approvalPeople().map(function (m) {
+      if (!m || !m.id) return '';
+      var ok = agreedMap && agreedMap[m.id] === true;
+      return statusChip((m.name || m.id) + (ok ? ' đã duyệt' : ' chưa duyệt'), ok ? 'ok' : 'muted');
+    }).join('');
+  }
+
+  function refundChipsHtml(map) {
+    return approvalPeople().map(function (m) {
+      if (!m || !m.id) return '';
+      var ok = map && map[m.id] === true;
+      return statusChip((m.name || m.id) + (ok ? ' đã nhận tiền' : ' chưa xác nhận'), ok ? 'ok' : 'muted');
+    }).join('');
+  }
+
+  function assetTradeLabel(kind) {
+    return kind === 'sell' ? 'Bán' : (kind === 'gift_out' ? 'Cho / tặng' : (kind === 'loss' ? 'Mất / hỏng' : (kind === 'undo' ? 'Hoàn tác' : (kind === 'adjust' ? 'Điều chỉnh' : 'Mua'))));
+  }
+
+  function assetTradeForUser(trade) {
+    return trade && trade.agreed && trade.agreed[state.user] === true;
+  }
+
+  function assetUndoPending(tradeId) {
+    return state.data.assetTrades.some(function (t) {
+      return t.kind === 'undo' && t.undoOf === tradeId && (t.status === 'pending' || t.status === 'approved');
+    });
+  }
+
+  function assetUndoIsLatest(trade) {
+    var done = state.data.assetTrades.filter(function (t) {
+      return t.assetId === trade.assetId && t.kind !== 'undo' && t.status === 'done' && !t.undone;
+    }).sort(function (a, b) {
+      return atTime(a.completedAt || a.date) - atTime(b.completedAt || b.date);
+    });
+    var last = done[done.length - 1];
+    return !!last && last.id === trade.id;
+  }
+
+  function assetTradeCard(trade) {
+    var asset = findAsset(trade.assetId);
+    if (!asset) return '';
+    var st = trade.undone ? { label: 'Đã hoàn tác', tone: 'muted' } : (ASSET_TRADE_LABELS[trade.status] || ASSET_TRADE_LABELS.pending);
+    var mine = assetTradeForUser(trade);
+    var amount = (trade.kind === 'undo' || trade.kind === 'adjust') ? 0 : (trade.kind === 'sell' ? 1 : -1) * (Number(trade.quantity) || 0) * (Number(trade.price) || 0);
+    var actions = '';
+    if (trade.status === 'pending') {
+      actions = (mine
+        ? '<span class="trade-wait">' + icon('clock', 13) + 'Chờ người còn lại duyệt</span>'
+        : '<button class="btn btn--secondary btn--sm" type="button" data-act="approve-asset-trade" data-id="' + esc(trade.id) + '">' + icon('check', 15) + 'Duyệt</button>' +
+          '<button class="btn btn--ghost btn--sm" type="button" data-act="reject-asset-trade" data-id="' + esc(trade.id) + '">Từ chối</button>') +
+        (trade.kind === 'undo' ? '' : '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-trade-edit" data-id="' + esc(trade.id) + '">Sửa</button>') +
+        '<button class="btn btn--ghost btn--sm" type="button" data-act="cancel-asset-trade" data-id="' + esc(trade.id) + '">Huỷ</button>';
+    } else if (trade.status === 'approved') {
+      var urgentNeedAck = trade.urgent && trade.urgentAck !== 'ok';
+      if (urgentNeedAck && trade.urgentBy === state.user) {
+        actions = '<span class="trade-wait">' + icon('clock', 13) + 'Chờ người còn lại xác nhận gấp</span>';
+      } else if (urgentNeedAck) {
+        actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="ack-asset-urgent" data-id="' + esc(trade.id) + '">' + icon('check', 15) + 'Xác nhận đã biết</button>' +
+          '<button class="btn btn--ghost btn--sm" type="button" data-act="ack-asset-urgent-no" data-id="' + esc(trade.id) + '">Phản đối</button>';
+      } else {
+        actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="complete-asset-trade" data-id="' + esc(trade.id) + '">' +
+          (trade.kind === 'undo' ? 'Xác nhận hoàn tác' : (trade.kind === 'sell' ? 'Xác nhận đã bán' : 'Xác nhận đã mua')) + '</button>';
+      }
+      if (trade.kind !== 'undo') {
+        actions += '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-trade-edit" data-id="' + esc(trade.id) + '">Sửa</button>';
+      }
+      actions += '<button class="btn btn--ghost btn--sm" type="button" data-act="cancel-asset-trade" data-id="' + esc(trade.id) + '">Huỷ</button>';
+    } else if (trade.status === 'done' && !trade.undone) {
+      if (!assetUndoPending(trade.id) && assetUndoIsLatest(trade)) {
+        actions = '<button class="btn btn--ghost btn--sm" type="button" data-act="undo-asset-trade" data-id="' + esc(trade.id) + '">Hoàn tác</button>';
+      }
+    }
+    return '<div class="trade-card">' +
+      '<div class="trade-card-head"><div class="trade-card-title">' +
+      '<span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(asset.type).color + '">' + icon(assetTypeMeta(asset.type).icon, 16) + '</span>' +
+      '<b>' + esc(asset.name) + '</b>' + statusChip(st.label, st.tone) +
+      (trade.urgent ? '<span class="mini-status is-warn">' + icon('bolt', 12) + 'Gấp</span>' : '') + '</div>' +
+      '<span class="trade-amount" data-asset-amount data-value="' + amount + '" data-format="signed">' + ((trade.kind === 'undo' || trade.kind === 'adjust') ? '—' : assetSignedText(amount)) + '</span></div>' +
+      '<p class="trade-meta">' + (trade.kind === 'undo' ? 'Hoàn tác giao dịch gốc' : (trade.kind === 'adjust' ? 'Điều chỉnh ' + fmtQty(trade.adjustFrom) + ' → ' + fmtQty(trade.adjustTo) + ' ' + esc(asset.unit) : assetTradeLabel(trade.kind) + ' ' + fmtQty(trade.quantity) + ' ' + esc(asset.unit))) +
+      (trade.kind === 'undo' || trade.kind === 'adjust' ? '' : ' · ' + money(trade.price) + '/' + esc(asset.unit)) + (trade.fee ? ' · phí ' + money(trade.fee) : '') +
+      ' · ' + fmtDate(trade.date) + ' · ' + esc(nameOf(trade.createdBy || state.user)) +
+      (trade.person && (trade.kind === 'buy' || trade.kind === 'sell')
+        ? ' · ' + (trade.kind === 'sell' ? 'Người bán: ' : 'Người mua: ') + esc(nameOf(trade.person))
+        : '') + '</p>' +
+      ((trade.status === 'pending' || trade.status === 'approved')
+        ? '<div class="trade-approvals">' + approvalChipsHtml(trade.agreed) +
+          (trade.urgent
+            ? (trade.urgentAck === 'ok'
+              ? statusChip('Đã xác nhận gấp', 'ok')
+              : (trade.urgentAck === 'no'
+                ? statusChip('Phản đối gấp', 'bad')
+                : statusChip('Chờ ' + (nameOf(otherOf(trade.urgentBy)) || 'người còn lại') + ' xác nhận gấp', 'warn')))
+            : '') + '</div>'
+        : '') +
+      (actions ? '<div class="trade-actions">' + actions + '</div>' : '') +
+      '</div>';
+  }
+
+  function assetPendingTradesHtml() {
+    var list = state.data.assetTrades.filter(function (t) { return t.status === 'pending' || t.status === 'approved'; })
+      .sort(function (a, b) { return atTime(b.createdAt) - atTime(a.createdAt); });
+    if (!list.length) return '';
+    return '<div class="section"><div class="section-head"><h2 class="section-title">Giao dịch đang chờ</h2>' +
+      '<span class="section-count">' + list.length + '</span></div>' +
+      '<div class="trade-list">' + list.map(assetTradeCard).join('') + '</div></div>';
+  }
+
+  function assetSplitHtml() {
+    var list = state.data.assets.filter(function (a) { return Number(a.quantity) > 0; });
+    var groups = {};
+    list.forEach(function (a) {
+      var type = assetTypeMeta(a.type);
+      if (!groups[a.type]) groups[a.type] = { meta: type, value: 0 };
+      groups[a.type].value += assetValue(a);
+    });
+    var rows = Object.keys(groups).map(function (key) { return groups[key]; })
+      .sort(function (a, b) { return b.value - a.value; });
+    var total = rows.reduce(function (s, r) { return s + r.value; }, 0);
+    if (!rows.length || !total) return '';
+    return '<div class="section"><div class="section-head"><h2 class="section-title">Cơ cấu tài sản</h2>' +
+      '<span class="section-note">' + rows.length + ' nhóm</span></div>' +
+      '<div class="card card-pad asset-split-card">' +
+      '<div class="wealth-split-bar">' + rows.map(function (r) {
+        return '<span style="width:' + Math.max(2, (r.value / total) * 100) + '%;background:' + r.meta.color + '"></span>';
+      }).join('') + '</div>' +
+      '<div class="wealth-split-list">' + rows.map(function (r) {
+        return '<div class="wealth-split-row"><span class="wealth-split-name"><i style="background:' + r.meta.color + '"></i>' +
+          esc(r.meta.label) + '</span><b data-asset-amount data-value="' + r.value + '">' + assetValueHtml(r.value) + '</b>' +
+          '<span>' + Math.round((r.value / total) * 100) + '%</span></div>';
+      }).join('') + '</div></div></div>';
+  }
+
+  function assetCardHtml(asset) {
+    var meta = assetTypeMeta(asset.type);
+    var value = assetValue(asset);
+    var pl = assetUnrealized(asset);
+    var reserved = assetReserved(asset);
+    var isClosed = asset.quantity <= 0 && asset.status !== 'pending';
+    var statusText = asset.status === 'pending' ? ' · Chờ mua' : (isClosed ? ' · Đã đóng' : '');
+    return '<button class="asset-card' + (isClosed ? ' is-closed' : '') + '" type="button" data-open-asset="' + esc(asset.id) + '">' +
+      '<span class="asset-icon" style="--asset-color:' + meta.color + '">' + icon(meta.icon, 20) + '</span>' +
+      '<span class="asset-card-main"><span class="asset-card-name">' + esc(asset.name) + '</span>' +
+      '<span class="asset-card-meta">' + esc(meta.label) + ' · ' + esc(asset.owner || 'Cả hai') + statusText + '</span>' +
+      (reserved ? '<span class="asset-card-reserved">' + fmtQty(reserved) + ' ' + esc(asset.unit) + ' đang giữ chỗ để bán</span>' : '') + '</span>' +
+      '<span class="asset-card-figures"><b data-asset-amount data-value="' + value + '">' + assetValueHtml(value) + '</b>' +
+      '<span class="' + (pl >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + pl + '" data-format="signed">' + assetSignedText(pl) + '</span>' +
+      '<small>' + fmtQty(asset.quantity) + ' ' + esc(asset.unit) + ' · <span data-asset-amount data-value="' + asset.price + '">' + assetValueHtml(asset.price) + '</span></small></span>' +
+      '</button>';
+  }
+
+  function renderAssets() {
+    var m = assetMetrics();
+    var filters = [{ id: 'all', label: 'Tất cả' }].concat(Object.keys(ASSET_TYPES).map(function (id) {
+      return { id: id, label: ASSET_TYPES[id].label };
+    }));
+    var list = state.data.assets.filter(function (a) {
+      var typeOk = state.assetFilter === 'all' || a.type === state.assetFilter;
+      var q = normText(state.assetSearch || '');
+      var searchOk = !q || normText([a.name, a.symbol, a.owner, a.place, a.note].join(' ')).indexOf(q) !== -1;
+      return typeOk && searchOk;
+    });
+    var html = pageHead('Tài sản & đầu tư', m.count + ' tài sản đang giữ · cập nhật giá gần nhất ' + fmtDate(assetLastUpdated()),
+      '<button class="btn btn--secondary" type="button" data-act="open-asset-price-picker">' + icon('refresh', 17) + 'Cập nhật giá</button>' +
+      '<button class="btn btn--primary" type="button" data-act="open-asset">' + icon('plus', 18) + 'Thêm tài sản</button>');
+
+    html += '<section class="wealth-hero" aria-labelledby="wealthLabel">' +
+      '<div class="wealth-head"><span class="wealth-kicker" id="wealthLabel">Tài sản ròng</span>' +
+      '<div class="wealth-tools">' + assetEyeButton() + '</div></div>' +
+      '<span class="wealth-amount ' + (state.assetsVisible ? '' : 'is-masked') + '" data-asset-amount data-value="' + m.netWorth + '" data-format="signed">' +
+      assetValueHtml(m.netWorth, 'signed') + '</span>' +
+      '<div class="wealth-breakdown">' +
+      '<span><small>Tiền mặt</small><b data-asset-amount data-value="' + m.cash + '">' + assetValueHtml(m.cash) + '</b></span>' +
+      '<span><small>Tài sản</small><b data-asset-amount data-value="' + m.totalValue + '">' + assetValueHtml(m.totalValue) + '</b></span>' +
+      '<span><small>Phải thu</small><b data-asset-amount data-value="' + m.receivable + '">' + assetValueHtml(m.receivable) + '</b></span>' +
+      '<span><small>Phải trả</small><b data-asset-amount data-value="' + m.payable + '">' + assetValueHtml(m.payable) + '</b></span>' +
+      '</div></section>';
+
+    html += '<div class="stat-row stat-row--assets">' +
+      '<article class="stat-card"><span class="stat-label">Giá trị hiện tại</span>' +
+      '<span class="stat-value" data-asset-amount data-value="' + m.totalValue + '">' + assetValueHtml(m.totalValue) + '</span>' +
+      '<span class="stat-sub">' + m.count + ' tài sản đang giữ</span></article>' +
+      '<article class="stat-card"><span class="stat-label">Vốn còn lại</span>' +
+      '<span class="stat-value" data-asset-amount data-value="' + m.totalCost + '">' + assetValueHtml(m.totalCost) + '</span>' +
+      '<span class="stat-sub">Theo bình quân gia quyền</span></article>' +
+      '<article class="stat-card"><span class="stat-label">Lãi chưa thực hiện</span>' +
+      '<span class="stat-value ' + (m.unrealized >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + m.unrealized + '" data-format="signed">' + assetValueHtml(m.unrealized, 'signed') + '</span>' +
+      '<span class="stat-sub">Giá hiện tại − vốn còn lại</span></article>' +
+      '<article class="stat-card"><span class="stat-label">Lãi đã thực hiện</span>' +
+      '<span class="stat-value ' + (m.realized >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + m.realized + '" data-format="signed">' + assetValueHtml(m.realized, 'signed') + '</span>' +
+      '<span class="stat-sub">Từ các lần bán</span></article></div>';
+
+    html += assetPendingTradesHtml();
+
+    html += '<div class="section"><div class="section-head"><h2 class="section-title">Danh mục tài sản</h2>' +
+      '<span class="section-note">' + list.length + ' mục</span></div>' +
+      '<div class="search-field asset-search"><span class="search-icon" aria-hidden="true">' + icon('search', 18) + '</span>' +
+      '<input class="input search-input" id="assetSearchInput" type="search" value="' + esc(state.assetSearch || '') + '" placeholder="Tìm tên, mã, người đứng tên…" autocomplete="off" aria-label="Tìm tài sản"></div>' +
+      '<div class="chip-rail" role="group" aria-label="Lọc tài sản theo loại">' +
+      filters.map(function (f) {
+        return '<button class="chip" type="button" data-act="asset-filter" data-filter="' + f.id + '" aria-pressed="' + (state.assetFilter === f.id ? 'true' : 'false') + '">' + f.label + '</button>';
+      }).join('') + '</div>' +
+      (list.length
+        ? '<div class="asset-list">' + list.map(assetCardHtml).join('') + '</div>'
+        : emptyState({ icon: 'assets', title: state.data.assets.length ? 'Không có tài sản phù hợp' : 'Chưa có tài sản nào', text: state.data.assets.length ? 'Thử đổi loại tài sản hoặc từ khoá tìm kiếm.' : 'Thêm vàng, khoản tiết kiệm hoặc tài sản đầu tiên để bắt đầu theo dõi.' })) +
+      '</div>';
+
+    html += assetSplitHtml();
+    if (state.data.audit.length) {
+      html += '<div class="section"><div class="section-head"><h2 class="section-title">Hoạt động gần đây</h2></div>' +
+        '<div class="card card-pad audit-list">' + state.data.audit.slice(0, 4).map(function (a) {
+          return '<div class="audit-row"><span class="audit-dot"></span><div><b>' + esc(a.action) + '</b>' +
+            '<small>' + esc((findChild(a.by) && findChild(a.by).name) || nameOf(a.by) || a.by) + ' · ' + relTime(a.at) + '</small></div></div>';
+        }).join('') + '</div></div>';
+    }
+    return html;
+  }
+
+  function childReportCard() {
+    if (!state.data.children.length) return '';
+    var rows = state.data.children.map(function (c) {
+      var m = childMetrics(c.id);
+      return '<div class="person-report-row"><span class="avatar avatar--c1 avatar--sm">' + esc(initials(c.name)) + '</span>' +
+        '<div class="person-text"><p class="person-name">' + esc(c.name) + '</p><p class="person-role">Hạn mức của con</p></div>' +
+        '<div class="person-report-values"><span>Còn ' + money(m.available) + '</span><span class="is-expense">Đã dùng ' + money(m.used) + '</span></div></div>';
+    }).join('');
+    return '<div class="section"><div class="section-head"><h2 class="section-title">Con &amp; hạn mức</h2>' +
+      '<button class="section-link" type="button" data-act="nav" data-view="children">Mở mục Con</button></div>' +
+      '<div class="card card-pad">' + rows + '</div></div>';
+  }
+
+  function assetLastUpdated() {
+    var latest = '';
+    state.data.assets.forEach(function (a) {
+      if (a.priceDate && (!latest || a.priceDate > latest)) latest = a.priceDate;
+    });
+    return latest || new Date().toISOString();
+  }
+
+  function openFeatureSheet(title, sub, body, foot, type) {
+    state.featureType = type || '';
+    var d = $('#featureSheet');
+    if (!d) return;
+    $('#featureTitle').textContent = title;
+    $('#featureSub').textContent = sub || '';
+    $('#featureBody').innerHTML = body;
+    $('#featureFoot').innerHTML = foot || '<button class="btn btn--secondary" type="button" data-close>Đóng</button>';
+    openDialog(d, '#featureBody input, #featureBody select, #featureBody textarea, #featureBody button, #featureFoot .btn');
+    requestAnimationFrame(function () {
+      paintAssetDom();
+    });
+  }
+
+  function closeFeatureSheet() {
+    closeDialog($('#featureSheet'));
+  }
+
+  function fieldValue(id) {
+    var el = $('#' + id);
+    return el ? el.value : '';
+  }
+
+  function fieldNumber(id) {
+    return Number((fieldValue(id) || '').replace(/[^\d]/g, '')) || 0;
+  }
+
+  function memberOptions(selected) {
+    return state.members.map(function (m) {
+      return '<option value="' + esc(m.id) + '"' + (m.id === (selected || state.user) ? ' selected' : '') + '>' + esc(m.name) + '</option>';
+    }).join('');
+  }
+
+  function assetTypeOptions(selected) {
+    return Object.keys(ASSET_TYPES).map(function (id) {
+      return '<option value="' + id + '"' + (id === (selected || 'gold') ? ' selected' : '') + '>' + esc(ASSET_TYPES[id].label) + '</option>';
+    }).join('');
+  }
+
+  function openAssetForm() {
+    var today = dateInputValue(new Date().toISOString());
+    var body = '<div class="form-grid">' +
+      '<label class="field"><span>Tên tài sản</span><input class="input" id="fAssetName" maxlength="80" placeholder="Ví dụ: Vàng SJC, FPT, căn hộ…"></label>' +
+      '<label class="field"><span>Loại</span><select class="input" id="fAssetType">' + assetTypeOptions('gold') + '</select></label>' +
+      '<label class="field"><span>Mã / ký hiệu <span class="opt">(không bắt buộc)</span></span><input class="input" id="fAssetSymbol" maxlength="20" placeholder="SJC, FPT, VHM…"></label>' +
+      '<label class="field"><span>Người đứng tên</span><input class="input" id="fAssetOwner" maxlength="40" placeholder="Cả hai" value="Cả hai"></label>' +
+      '<label class="field"><span>Đơn vị</span><input class="input" id="fAssetUnit" maxlength="20" placeholder="lượng, cổ phần, m², căn…" value="lượng"></label>' +
+      '<label class="field"><span>Số lượng</span><input class="input" id="fAssetQty" inputmode="decimal" placeholder="1"></label>' +
+      '<label class="field"><span>Giá hiện tại / đơn vị</span><input class="input" id="fAssetPrice" inputmode="numeric" placeholder="0"></label>' +
+      '<label class="field"><span>Phí mua</span><input class="input" id="fAssetFee" inputmode="numeric" placeholder="0"></label>' +
+      '<label class="field"><span>Ngày</span><input class="input" id="fAssetDate" type="date" value="' + today + '"></label>' +
+      '<label class="field"><span>Người mua / nhận</span><select class="input" id="fAssetPerson">' + memberOptions() + '</select></label>' +
+      '<label class="field"><span>Nguồn hình thành</span><select class="input" id="fAssetSource">' +
+      '<option value="fund">Quỹ chung — cần cả hai duyệt</option>' +
+      '<option value="outside">Tiền ngoài sổ — không đổi số dư</option>' +
+      '<option value="gift">Được tặng / có sẵn — không đổi số dư</option></select></label>' +
+      '<label class="field"><span>Nơi giữ</span><input class="input" id="fAssetPlace" maxlength="60" placeholder="Két, ngân hàng, sàn…"></label>' +
+      '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fAssetNote" maxlength="160" placeholder="Mục đích, ngày mua, người tặng…"></label>' +
+      '</div><p class="form-note">' + icon('info', 16) + '<span>Nếu chọn quỹ chung, tài sản chỉ được tính sau khi cả hai duyệt và xác nhận đã mua. Tiền ngoài sổ và được tặng không làm đổi số dư.</span></p>';
+    openFeatureSheet('Thêm tài sản', 'Ghi nhận tài sản đang sở hữu hoặc tạo yêu cầu mua.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-asset">' + icon('check', 17) + 'Lưu tài sản</button>', 'asset-form');
+  }
+
+  function saveAssetFromForm(btn) {
+    var values = {
+      name: fieldValue('fAssetName').trim(), type: fieldValue('fAssetType'),
+      symbol: fieldValue('fAssetSymbol').trim(), owner: fieldValue('fAssetOwner').trim() || 'Cả hai',
+      unit: fieldValue('fAssetUnit').trim() || 'đơn vị', quantity: Number(fieldValue('fAssetQty').replace(',', '.')) || 0,
+      price: fieldNumber('fAssetPrice'), fee: fieldNumber('fAssetFee'), date: fieldValue('fAssetDate'),
+      person: fieldValue('fAssetPerson'), source: fieldValue('fAssetSource'),
+      place: fieldValue('fAssetPlace').trim(), note: fieldValue('fAssetNote').trim()
+    };
+    if (!values.name) { fieldValue('fAssetName'); toast('Nhập tên tài sản.', true); return; }
+    if (values.quantity <= 0) { toast('Nhập số lượng lớn hơn 0.', true); return; }
+    if (values.price <= 0) { toast('Nhập giá hiện tại lớn hơn 0.', true); return; }
+    runBusy(btn, 'Đang lưu…', async function () {
+      try {
+        await api.saveAsset(values);
+        await refreshData(true);
+        closeFeatureSheet();
+        go('assets');
+        toast(values.source === 'fund' ? 'Đã tạo yêu cầu mua tài sản' : 'Đã thêm tài sản');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function openAssetEditForm(assetId) {
+    var asset = findAsset(assetId);
+    if (!asset) return;
+    state.featureId = assetId;
+    var body = '<div class="form-grid">' +
+      '<label class="field"><span>Tên tài sản</span><input class="input" id="fAssetName" maxlength="80" value="' + esc(asset.name) + '"></label>' +
+      '<label class="field"><span>Loại</span><select class="input" id="fAssetType">' + assetTypeOptions(asset.type) + '</select></label>' +
+      '<label class="field"><span>Mã / ký hiệu</span><input class="input" id="fAssetSymbol" maxlength="20" value="' + esc(asset.symbol || '') + '"></label>' +
+      '<label class="field"><span>Người đứng tên</span><input class="input" id="fAssetOwner" maxlength="40" value="' + esc(asset.owner || '') + '"></label>' +
+      '<label class="field"><span>Đơn vị</span><input class="input" id="fAssetUnit" maxlength="20" value="' + esc(asset.unit || '') + '"></label>' +
+      '<label class="field"><span>Nơi giữ</span><input class="input" id="fAssetPlace" maxlength="60" value="' + esc(asset.place || '') + '"></label>' +
+      '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fAssetNote" maxlength="160" value="' + esc(asset.note || '') + '"></label></div>';
+    openFeatureSheet('Sửa tài sản', 'Cập nhật thông tin nhận diện của tài sản.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-asset-edit">' + icon('check', 17) + 'Lưu thay đổi</button>', 'asset-edit-form');
+  }
+
+  function saveAssetEditFromForm(btn) {
+    var values = {
+      id: state.featureId, name: fieldValue('fAssetName').trim(), type: fieldValue('fAssetType'),
+      symbol: fieldValue('fAssetSymbol').trim(), owner: fieldValue('fAssetOwner').trim(),
+      unit: fieldValue('fAssetUnit').trim(), place: fieldValue('fAssetPlace').trim(),
+      note: fieldValue('fAssetNote').trim()
+    };
+    if (!values.name) { toast('Nhập tên tài sản.', true); return; }
+    runBusy(btn, 'Đang lưu…', async function () {
+      try {
+        await api.saveAsset(values);
+        await refreshData(true);
+        closeFeatureSheet();
+        openAssetDetail(values.id);
+        toast('Đã cập nhật tài sản');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function askDeleteAsset(assetId) {
+    var asset = findAsset(assetId);
+    if (!asset) return;
+    state.featureId = assetId;
+    openFeatureSheet('Xoá tài sản?', 'Tài sản và các giao dịch chưa phát sinh tiền sẽ bị xoá khỏi danh mục.', '<p class="purchase-q">Bạn đang xoá <b>' + esc(asset.name) + '</b>. Nếu tài sản đã có giao dịch tiền, hãy hoàn tác các giao dịch đó trước; hệ thống sẽ chặn xoá để tránh lệch quỹ.</p>',
+      '<button class="btn btn--secondary" type="button" data-close>Giữ lại</button>' +
+      '<button class="btn btn--danger-solid" type="button" data-act="confirm-delete-asset">' + icon('trash', 16) + 'Xoá tài sản</button>', 'asset-delete-confirm');
+  }
+
+  function confirmDeleteAsset(btn) {
+    runBusy(btn, 'Đang xoá…', async function () {
+      try {
+        await api.deleteAsset(state.featureId);
+        await refreshData(true);
+        closeFeatureSheet();
+        go('assets');
+        toast('Đã xoá tài sản');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function undoAssetTrade(tradeId, btn) {
+    var trade = findAssetTrade(tradeId);
+    var assetId = trade ? trade.assetId : null;
+    runBusy(btn, 'Đang tạo…', async function () {
+      try {
+        await api.requestAssetUndo(tradeId);
+        await refreshData(true);
+        if (assetId) openAssetDetail(assetId);
+        toast('Đã tạo yêu cầu hoàn tác, cần cả hai duyệt');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function openAssetPricePicker() {
+    if (!state.data.assets.length) { toast('Chưa có tài sản để cập nhật giá.', true); return; }
+    var body = '<div class="menu-list">' + state.data.assets.map(function (a) {
+      return '<button class="menu-row" type="button" data-act="asset-price" data-id="' + esc(a.id) + '">' +
+        '<span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(a.type).color + '">' + icon(assetTypeMeta(a.type).icon, 18) + '</span>' +
+        '<span class="menu-row-main"><b>' + esc(a.name) + '</b><small>' + fmtQty(a.quantity) + ' ' + esc(a.unit) + ' · ' + assetValueHtml(a.price) + '</small></span>' +
+        icon('chevron', 17) + '</button>';
+    }).join('') + '</div>';
+    openFeatureSheet('Cập nhật giá', 'Chọn tài sản cần cập nhật giá thị trường.', body,
+      '<button class="btn btn--secondary btn--block" type="button" data-close>Đóng</button>', 'asset-price-picker');
+  }
+
+  function openMarketPricePicker(assetType, presetPrice) {
+    var list = state.data.assets.filter(function (a) { return a.type === assetType; });
+    if (!list.length) { toast('Chưa có tài sản phù hợp để áp giá.', true); return; }
+    if (list.length === 1) {
+      openAssetPriceForm(list[0].id, presetPrice);
+      return;
+    }
+    var body = '<div class="menu-list">' + list.map(function (a) {
+      return '<button class="menu-row" type="button" data-act="asset-price-preset" data-id="' + esc(a.id) + '" data-price="' + presetPrice + '">' +
+        '<span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(a.type).color + '">' + icon(assetTypeMeta(a.type).icon, 18) + '</span>' +
+        '<span class="menu-row-main"><b>' + esc(a.name) + '</b><small>' + fmtQty(a.quantity) + ' ' + esc(a.unit) + ' · ' + assetValueHtml(a.price) + '</small></span>' +
+        icon('chevron', 17) + '</button>';
+    }).join('') + '</div>';
+    openFeatureSheet('Chọn tài sản nhận giá', 'Áp giá thị trường ' + money(presetPrice) + ' cho tài sản phù hợp.', body,
+      '<button class="btn btn--secondary btn--block" type="button" data-close>Đóng</button>', 'asset-price-picker');
+  }
+
+  function openAssetPriceForm(assetId, presetPrice) {
+    var asset = findAsset(assetId);
+    if (!asset) return;
+    state.featureId = assetId;
+    var today = dateInputValue(new Date().toISOString());
+    var body = '<div class="detail-summary"><span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(asset.type).color + '">' + icon(assetTypeMeta(asset.type).icon, 18) + '</span>' +
+      '<div><b>' + esc(asset.name) + '</b><p>' + fmtQty(asset.quantity) + ' ' + esc(asset.unit) + ' · cập nhật ' + fmtDate(asset.priceDate) + '</p></div></div>' +
+      '<div class="field"><span>Giá mới / đơn vị</span><input class="input" id="fPrice" inputmode="numeric" value="' + (presetPrice || asset.price || 0) + '"></div>' +
+      '<div class="field"><span>Ngày cập nhật</span><input class="input" id="fPriceDate" type="date" value="' + today + '"></div>' +
+      '<p class="form-note">' + icon('info', 16) + '<span>Giá do bạn nhập tay. Cập nhật giá không cần duyệt và không ảnh hưởng số dư.</span></p>';
+    openFeatureSheet('Cập nhật giá', 'Lưu giá thị trường mới cho tài sản.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-asset-price">' + icon('check', 17) + 'Lưu giá</button>', 'asset-price-form');
+  }
+
+  function saveAssetPriceFromForm(btn) {
+    var price = fieldNumber('fPrice');
+    if (price <= 0) { toast('Nhập giá lớn hơn 0.', true); return; }
+    runBusy(btn, 'Đang lưu…', async function () {
+      try {
+        await api.updateAssetPrice({ assetId: state.featureId, price: price, date: fieldValue('fPriceDate') });
+        await refreshData(true);
+        closeFeatureSheet();
+        openAssetDetail(state.featureId);
+        toast('Đã cập nhật giá');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function openAssetAdjustForm(assetId) {
+    var asset = findAsset(assetId);
+    if (!asset) return;
+    state.featureId = assetId;
+    var today = dateInputValue(new Date().toISOString());
+    var body = '<div class="detail-summary"><span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(asset.type).color + '">' + icon(assetTypeMeta(asset.type).icon, 18) + '</span>' +
+      '<div><b>' + esc(asset.name) + '</b><p>Đang ghi nhận ' + fmtQty(asset.quantity) + ' ' + esc(asset.unit) + '</p></div></div>' +
+      '<div class="field"><span>Số lượng thực tế</span><input class="input" id="fAdjustQty" inputmode="decimal" value="' + asset.quantity + '"></div>' +
+      '<div class="field"><span>Ngày điều chỉnh</span><input class="input" id="fAdjustDate" type="date" value="' + today + '"></div>' +
+      '<div class="field"><span>Lý do <span class="opt">(không bắt buộc)</span></span><input class="input" id="fAdjustNote" maxlength="160" placeholder="Kiểm kê lại, sai số…"></div>' +
+      '<p class="form-note">' + icon('info', 16) + '<span>Điều chỉnh chỉ đổi số lượng và vốn, không tạo giao dịch tiền. Giao dịch điều chỉnh vẫn hoàn tác được.</span></p>';
+    openFeatureSheet('Điều chỉnh số lượng', 'Ghi lại số lượng thực tế của tài sản.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-asset-adjust">' + icon('check', 17) + 'Lưu điều chỉnh</button>', 'asset-adjust-form');
+  }
+
+  function saveAssetAdjustFromForm(btn) {
+    var qty = Number(fieldValue('fAdjustQty').replace(',', '.')) || 0;
+    if (qty < 0) { toast('Số lượng không hợp lệ.', true); return; }
+    runBusy(btn, 'Đang lưu…', async function () {
+      try {
+        await api.adjustAssetQuantity({ assetId: state.featureId, quantity: qty, date: fieldValue('fAdjustDate'), note: fieldValue('fAdjustNote').trim() });
+        await refreshData(true);
+        closeFeatureSheet();
+        openAssetDetail(state.featureId);
+        toast('Đã điều chỉnh số lượng');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function openAssetTradeForm(assetId, kind, trade) {
+    var asset = findAsset(assetId);
+    if (!asset) return;
+    state.featureId = assetId;
+    state.editingAssetTrade = trade ? trade.id : null;
+    kind = kind || 'buy';
+    var isSell = kind === 'sell' || kind === 'gift_out' || kind === 'loss';
+    var available = Math.max(0, (Number(asset.quantity) || 0) - assetReserved(asset));
+    if (isSell && available <= 0) { toast('Không còn số lượng có thể bán hoặc cho đi.', true); return; }
+    var title = trade ? 'Sửa giao dịch' : (kind === 'sell' ? 'Bán tài sản' : (kind === 'gift_out' ? 'Cho / tặng tài sản' : (kind === 'loss' ? 'Ghi nhận mất / hỏng' : 'Mua thêm tài sản')));
+    var sourceLabel = kind === 'sell' ? 'Nơi nhận tiền' : 'Nguồn tiền';
+    var sourceOptions = kind === 'sell'
+      ? '<option value="fund">Về quỹ chung</option><option value="outside">Tiền ngoài sổ</option>'
+      : '<option value="fund">Trừ quỹ chung</option><option value="outside">Tiền ngoài sổ</option>';
+    var body = '<div class="detail-summary"><span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(asset.type).color + '">' + icon(assetTypeMeta(asset.type).icon, 18) + '</span>' +
+      '<div><b>' + esc(asset.name) + '</b><p>' + fmtQty(asset.quantity) + ' ' + esc(asset.unit) + ' đang giữ' +
+      (kind === 'sell' ? ' · có thể bán ' + fmtQty(available) : '') + '</p></div></div>' +
+      '<div class="form-grid">' +
+      '<label class="field"><span>Số lượng</span><input class="input" id="fTradeQty" inputmode="decimal" placeholder="0" value="' + (trade ? trade.quantity : '') + '"></label>' +
+      '<label class="field"><span>Đơn giá</span><input class="input" id="fTradePrice" inputmode="numeric" value="' + (trade ? trade.price : asset.price) + '"></label>' +
+      '<label class="field"><span>Phí</span><input class="input" id="fTradeFee" inputmode="numeric" placeholder="0" value="' + (trade ? (trade.fee || '') : '') + '"></label>' +
+      '<label class="field"><span>Ngày</span><input class="input" id="fTradeDate" type="date" value="' + (trade ? trade.date : dateInputValue(new Date().toISOString())) + '"></label>' +
+      (kind === 'buy' || kind === 'sell' ? '<label class="field"><span>' + sourceLabel + '</span><select class="input" id="fTradeSource">' + sourceOptions + '</select></label>' : '') +
+      '<label class="field"><span>' + (kind === 'sell' ? 'Người bán' : 'Người mua / nhận') + '</span><select class="input" id="fTradePerson">' + memberOptions() + '</select></label>' +
+      '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fTradeNote" maxlength="160" placeholder="Lý do, nơi nhận tiền…" value="' + (trade ? esc(trade.note || '') : '') + '"></label>' +
+      '</div>' +
+      (kind === 'buy' || kind === 'sell' ? '<label class="switch-row"><input type="checkbox" id="fTradeUrgent"><span><b>Duyệt gấp</b><small>Một người duyệt trước, người còn lại xác nhận; tiền chỉ chuyển khi bấm xác nhận đã mua/bán.</small></span></label>' : '') +
+      '<p class="form-note">' + icon('info', 16) + '<span>' +
+      (kind === 'buy' ? 'Mua bằng tiền ngoài sổ được ghi nhận ngay. Mua từ quỹ chung chỉ được tính sau khi đủ duyệt và xác nhận.' :
+        kind === 'sell' ? 'Số lượng bán được giữ chỗ khi gửi yêu cầu; không thể bán vượt số đang có.' :
+        'Khoản cho / tặng hoặc mất / hỏng không làm đổi số dư.') + '</span></p>';
+    openFeatureSheet(title, 'Ghi nhận giao dịch cho ' + asset.name + '.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-asset-trade">' + icon('check', 17) + (trade ? 'Lưu thay đổi' : 'Gửi giao dịch') + '</button>', 'asset-trade-form');
+    state.featureId = assetId;
+    state.featureTradeKind = kind;
+  }
+
+  function saveAssetTradeFromForm(btn) {
+    var asset = findAsset(state.featureId);
+    var kind = state.featureTradeKind || 'buy';
+    if (!asset) return;
+    var qty = Number(fieldValue('fTradeQty').replace(',', '.')) || 0;
+    var price = fieldNumber('fTradePrice');
+    if (qty <= 0) { toast('Nhập số lượng lớn hơn 0.', true); return; }
+    if (kind === 'sell' || kind === 'gift_out' || kind === 'loss') {
+      var available = Math.max(0, (Number(asset.quantity) || 0) - assetReserved(asset));
+      if (qty > available) { toast('Chỉ còn ' + fmtQty(available) + ' ' + asset.unit + ' có thể dùng.', true); return; }
+    }
+    if (price <= 0 && kind !== 'gift_out' && kind !== 'loss') { toast('Nhập đơn giá lớn hơn 0.', true); return; }
+    var values = {
+      assetId: asset.id, kind: kind, quantity: qty, price: price, fee: fieldNumber('fTradeFee'),
+      date: fieldValue('fTradeDate'), source: fieldValue('fTradeSource') || 'outside',
+      person: fieldValue('fTradePerson'), note: fieldValue('fTradeNote').trim(),
+      urgent: $('#fTradeUrgent') ? $('#fTradeUrgent').checked : false
+    };
+    var editingTradeId = state.editingAssetTrade;
+    runBusy(btn, editingTradeId ? 'Đang lưu…' : 'Đang gửi…', async function () {
+      try {
+        var res;
+        if (editingTradeId) {
+          values.id = editingTradeId;
+          res = await api.updateAssetTrade(values);
+        } else {
+          res = await api.saveAssetTrade(values);
+        }
+        await refreshData(true);
+        closeFeatureSheet();
+        if (editingTradeId) {
+          openAssetDetail(asset.id);
+          toast('Đã cập nhật giao dịch');
+        } else {
+          go('assets');
+          toast(res.trade && res.trade.status === 'done' ? 'Đã ghi nhận giao dịch' : 'Đã gửi giao dịch để duyệt');
+        }
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function openAssetDetail(assetId) {
+    var asset = findAsset(assetId);
+    if (!asset) return;
+    state.featureId = assetId;
+    var meta = assetTypeMeta(asset.type);
+    var value = assetValue(asset);
+    var pl = assetUnrealized(asset);
+    var trades = state.data.assetTrades.filter(function (t) { return t.assetId === assetId; })
+      .sort(function (a, b) { return atTime(b.date) - atTime(a.date); });
+    var prices = (asset.priceHistory || []).slice().reverse();
+    var body = '<div class="asset-detail-head"><span class="asset-icon asset-icon--lg" style="--asset-color:' + meta.color + '">' + icon(meta.icon, 26) + '</span>' +
+      '<div class="asset-detail-copy"><h3>' + esc(asset.name) + '</h3><p>' + esc(meta.label) + ' · ' + esc(asset.owner || 'Cả hai') +
+      ' · ' + esc(asset.place || 'Chưa ghi nơi giữ') + '</p></div>' +
+      statusChip(asset.status === 'pending' ? 'Chờ mua' : (asset.quantity > 0 ? 'Đang giữ' : 'Đã đóng'), asset.status === 'pending' ? 'wait' : (asset.quantity > 0 ? 'ok' : 'muted')) + '</div>' +
+      '<div class="asset-detail-value"><small>Giá trị hiện tại</small><b data-asset-amount data-value="' + value + '">' + assetValueHtml(value) + '</b>' +
+      '<span class="' + (pl >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + pl + '" data-format="signed">' + assetSignedText(pl) + '</span><span> chưa thực hiện</span></div>' +
+      '<div class="detail-kv">' +
+      '<div><span>Số lượng</span><b>' + fmtQty(asset.quantity) + ' ' + esc(asset.unit) + '</b></div>' +
+      '<div><span>Giá / đơn vị</span><b data-asset-amount data-value="' + asset.price + '">' + assetValueHtml(asset.price) + '</b></div>' +
+      '<div><span>Vốn còn lại</span><b data-asset-amount data-value="' + asset.cost + '">' + assetValueHtml(asset.cost) + '</b></div>' +
+      '<div><span>Lãi đã thực hiện</span><b data-asset-amount data-value="' + (asset.realized || 0) + '" data-format="signed">' + assetValueHtml(asset.realized || 0, 'signed') + '</b></div>' +
+      '</div>' +
+      (asset.note ? '<p class="detail-note">' + esc(asset.note) + '</p>' : '') +
+      '<div class="detail-section"><div class="detail-section-head"><h4>Lịch sử giá</h4><span>Cập nhật ' + fmtDate(asset.priceDate) + '</span></div>' +
+      '<div class="price-history">' + prices.map(function (p) {
+        return '<div><span>' + fmtDate(p.date) + '</span><b data-asset-amount data-value="' + p.price + '">' + assetValueHtml(p.price) + '</b></div>';
+      }).join('') + '</div></div>' +
+      '<div class="detail-section"><div class="detail-section-head"><h4>Giao dịch</h4><span>' + trades.length + ' lần</span></div>' +
+      (trades.length ? '<div class="trade-list">' + trades.map(assetTradeCard).join('') + '</div>' : '<p class="section-empty">Chưa có giao dịch.</p>') + '</div>';
+
+    var foot = '<button class="btn btn--secondary" type="button" data-act="asset-edit" data-id="' + esc(asset.id) + '">Sửa</button>' +
+      '<button class="btn btn--secondary" type="button" data-act="asset-price" data-id="' + esc(asset.id) + '">' + icon('pencil', 16) + 'Cập nhật giá</button>' +
+      '<button class="btn btn--secondary" type="button" data-act="asset-trade" data-id="' + esc(asset.id) + '" data-kind="sell">Bán</button>' +
+      '<button class="btn btn--primary" type="button" data-act="asset-trade" data-id="' + esc(asset.id) + '" data-kind="buy">' + icon('plus', 16) + 'Mua thêm</button>' +
+      '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-trade" data-id="' + esc(asset.id) + '" data-kind="gift_out">Cho / tặng</button>' +
+      '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-trade" data-id="' + esc(asset.id) + '" data-kind="loss">Mất / hỏng</button>' +
+      '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-adjust" data-id="' + esc(asset.id) + '">Điều chỉnh số lượng</button>' +
+      '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-delete" data-id="' + esc(asset.id) + '">Xoá tài sản</button>';
+    openFeatureSheet('Chi tiết tài sản', 'Thông tin, lịch sử giá và giao dịch.', body, foot, 'asset-detail');
+  }
+
+  function assetOverviewCard() {
+    if (!state.data.assets.length) return '';
+    var m = assetMetrics();
+    return '<section class="section"><div class="section-head"><div class="section-title-row"><h2 class="section-title">Tài sản ròng</h2>' +
+      '<span class="section-note">Cập nhật ' + fmtDate(assetLastUpdated()) + '</span></div>' +
+      '<button class="section-link" type="button" data-act="nav" data-view="assets">Mở tài sản</button></div>' +
+      '<div class="card card-pad wealth-mini"><div class="wealth-mini-copy"><span>Tài sản ròng của gia đình</span>' +
+      '<b data-asset-amount data-value="' + m.netWorth + '" data-format="signed">' + assetValueHtml(m.netWorth, 'signed') + '</b>' +
+      '<small>Tiền mặt + tài sản + phải thu − phải trả</small></div>' +
+      '<div class="wealth-mini-stats"><span><small>Giá trị tài sản</small><b data-asset-amount data-value="' + m.totalValue + '">' + assetValueHtml(m.totalValue) + '</b></span>' +
+      '<span><small>Lãi chưa thực hiện</small><b class="' + (m.unrealized >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + m.unrealized + '" data-format="signed">' + assetSignedText(m.unrealized) + '</b></span></div></div></section>';
+  }
+
+  /* ========================= WEALTH: MARKET ========================= */
+
+  function marketSourceHtml() {
+    var m = state.data.market;
+    if (!m) return '';
+    return '<div class="market-source"><span>' + icon('info', 14) + ' ' + esc(m.source) + '</span>' +
+      '<span>Cập nhật ' + fmtDate(m.updatedAt) + ' · ' + relTime(m.updatedAt) + '</span></div>' +
+      (m.stale ? '<div class="market-stale">' + icon('alert', 16) + 'Nguồn đang lỗi — đang hiển thị dữ liệu cũ, có thể trễ.</div>' : '');
+  }
+
+  function renderMarket() {
+    var m = state.data.market;
+    if (!m) return emptyState({ icon: 'market', title: 'Chưa có dữ liệu thị trường', text: 'Dữ liệu tham khảo sẽ xuất hiện tại đây khi nguồn bên ngoài được kết nối.' });
+    var tabs = [{ id: 'gold', label: 'Vàng' }, { id: 'rates', label: 'Lãi suất' }, { id: 'stocks', label: 'Chứng khoán' }, { id: 'realestate', label: 'Bất động sản' }];
+    var html = pageHead('Thị trường', 'Dữ liệu tham khảo, không phải nơi giao dịch.',
+      '<button class="btn btn--secondary" type="button" data-act="simulate-market-stale">' + icon('alert', 17) + 'Mô phỏng dữ liệu cũ</button>' +
+      '<button class="btn btn--primary" type="button" data-act="refresh-market">' + icon('refresh', 17) + 'Làm mới</button>');
+    html += '<div class="chip-rail" role="group" aria-label="Chọn nhóm dữ liệu thị trường">' + tabs.map(function (t) {
+      return '<button class="chip" type="button" data-act="market-tab" data-tab="' + t.id + '" aria-pressed="' + (state.marketTab === t.id ? 'true' : 'false') + '">' + t.label + '</button>';
+    }).join('') + '</div>';
+    html += marketSourceHtml();
+    if (state.marketTab === 'gold') {
+      html += '<div class="section-head"><h2 class="section-title">Giá vàng</h2><span class="section-note">Đơn vị: lượng</span></div>' +
+        '<div class="market-grid market-grid--gold">' + m.gold.map(function (g) {
+          var spread = g.sell - g.buy;
+          var golds = state.data.assets.filter(function (a) { return a.type === 'gold'; });
+          var asset = golds.length === 1 ? golds[0] : null;
+          var priceAction = golds.length === 1
+            ? 'data-act="use-market-price" data-asset="' + asset.id + '" data-price="' + g.sell + '"'
+            : (golds.length > 1 ? 'data-act="use-market-price" data-type="gold" data-price="' + g.sell + '"' : '');
+          return '<article class="market-card"><span class="market-card-kicker">' + icon('gold', 16) + esc(g.name) + '</span>' +
+            '<div class="market-prices"><div><small>Mua vào</small><b>' + money(g.buy) + '</b></div><div><small>Bán ra</small><b>' + money(g.sell) + '</b></div></div>' +
+            '<div class="market-foot"><span>Chênh lệch ' + money(spread) + '</span>' +
+            (priceAction ? '<button class="section-link" type="button" ' + priceAction + '>Dùng giá này</button>' : '') + '</div></article>';
+        }).join('') + '</div>' +
+        '<p class="market-disclaimer">' + icon('info', 15) + ' Giá tham khảo, có thể trễ. Không dùng để thực hiện giao dịch trong ứng dụng.</p>';
+    } else if (state.marketTab === 'rates') {
+      var terms = ['1', '3', '6', '12', '24'];
+      html += '<div class="section-head"><h2 class="section-title">Lãi suất tiết kiệm</h2><span class="section-note">%/năm</span></div>' +
+        '<div class="chip-rail market-term-rail">' + terms.map(function (t) {
+          return '<button class="chip" type="button" data-act="market-term" data-term="' + t + '" aria-pressed="' + (state.marketTerm === t ? 'true' : 'false') + '">' + t + ' tháng</button>';
+        }).join('') + '</div>' +
+        '<div class="rate-table card">' + m.rates.map(function (r) {
+          return '<div class="rate-row"><span>' + esc(r.bank) + '</span><b>' + (r.terms[state.marketTerm] || '—') + '%</b></div>';
+        }).join('') + '</div>' +
+        '<p class="market-disclaimer">' + icon('info', 15) + ' Lãi suất tham khảo theo kỳ hạn ' + state.marketTerm + ' tháng, có thể thay đổi theo từng ngân hàng.</p>';
+    } else if (state.marketTab === 'stocks') {
+      html += '<div class="section-head"><h2 class="section-title">Chỉ số</h2><span class="section-note">Phiên gần nhất</span></div>' +
+        '<div class="market-grid market-grid--indices">' + m.indices.map(function (i) {
+          return '<article class="market-card market-index"><span>' + esc(i.name) + '</span><b>' + esc(i.value) + '</b>' +
+            '<em class="' + (i.change >= 0 ? 'is-income' : 'is-expense') + '">' + (i.change >= 0 ? '+' : '') + i.change + '%</em></article>';
+        }).join('') + '</div>' +
+        '<div class="section-head" style="margin-top:24px"><h2 class="section-title">Mã quan tâm</h2>' +
+        '<button class="section-link" type="button" data-act="open-watchlist">Cấu hình</button></div>' +
+        '<div class="card card-pad watch-list">' + m.watchlist.map(function (s) {
+          var asset = s.assetId ? findAsset(s.assetId) : null;
+          return '<div class="watch-row"><span class="watch-symbol">' + esc(s.symbol) + '</span><span class="watch-name">' + esc(s.name) + '</span>' +
+            '<b>' + money(s.price) + '</b><em class="' + (s.change >= 0 ? 'is-income' : 'is-expense') + '">' + (s.change >= 0 ? '+' : '') + s.change + '%</em>' +
+            (asset ? '<button class="section-link" type="button" data-act="use-market-price" data-asset="' + asset.id + '" data-price="' + s.price + '">Dùng giá</button>' : '') +
+            '</div>';
+        }).join('') + '</div>' +
+        '<p class="market-disclaimer">' + icon('info', 15) + ' Bảng giá tham khảo, không đặt lệnh mua bán trong ứng dụng.</p>';
+    } else {
+      html += '<div class="section-head"><h2 class="section-title">Bất động sản</h2><span class="section-note">Tin tham khảo</span></div>' +
+        '<div class="market-news">' + m.realEstate.map(function (n) {
+          return '<article class="market-news-card"><span class="market-news-kicker">' + icon('realestate', 16) + esc(n.area) + '</span>' +
+            '<h3>' + esc(n.title) + '</h3><p>' + esc(n.note) + '</p><small>Nguồn: ' + esc(n.source) + '</small>' +
+            (n.url ? '<a class="section-link market-news-link" href="' + esc(n.url) + '" target="_blank" rel="noopener">Đọc tại nguồn</a>' : '') +
+            '</article>';
+        }).join('') + '</div>' +
+        '<p class="market-disclaimer">' + icon('info', 15) + ' Dữ liệu bất động sản chỉ mang tính tham khảo; chưa có giao dịch trong ứng dụng.</p>';
+    }
+    return html;
+  }
+
+  function openWatchlistForm() {
+    var m = state.data.market;
+    if (!m) return;
+    var rows = (m.watchlist || []).map(function (s) {
+      return '<div class="watch-row"><span class="watch-symbol">' + esc(s.symbol) + '</span>' +
+        '<span class="watch-name">' + esc(s.name) + '</span><b>' + money(s.price) + '</b>' +
+        '<button class="btn btn--ghost btn--sm" type="button" data-act="remove-watch" data-symbol="' + esc(s.symbol) + '">Xoá</button></div>';
+    }).join('');
+    var assetOptions = '<option value="">Không liên kết</option>' + state.data.assets.map(function (a) {
+      return '<option value="' + esc(a.id) + '">' + esc(a.name) + '</option>';
+    }).join('');
+    var body = (rows ? '<div class="watch-list" style="margin-bottom:16px">' + rows + '</div>' : '<p class="section-empty">Chưa có mã nào.</p>') +
+      '<div class="form-grid"><label class="field"><span>Mã</span><input class="input" id="fWatchSymbol" maxlength="12" placeholder="FPT" autocomplete="off"></label>' +
+      '<label class="field"><span>Tên</span><input class="input" id="fWatchName" maxlength="40" placeholder="FPT Corp" autocomplete="off"></label>' +
+      '<label class="field"><span>Giá tham khảo</span><input class="input" id="fWatchPrice" inputmode="numeric" placeholder="0"></label>' +
+      '<label class="field"><span>Tài sản liên kết</span><select class="input" id="fWatchAsset">' + assetOptions + '</select></label></div>' +
+      '<p class="form-note">' + icon('info', 16) + '<span>Mã trùng sẽ cập nhật giá và tên. Danh sách này chỉ để tham khảo, không đặt lệnh.</span></p>';
+    openFeatureSheet('Cấu hình mã quan tâm', 'Thêm, sửa hoặc xoá mã theo dõi.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-watch">' + icon('plus', 17) + 'Lưu mã</button>', 'watchlist-form');
+  }
+
+  function saveWatchFromForm(btn) {
+    var symbol = fieldValue('fWatchSymbol').trim().toUpperCase();
+    var price = fieldNumber('fWatchPrice');
+    if (!symbol) { toast('Nhập mã cần theo dõi.', true); return; }
+    if (price <= 0) { toast('Nhập giá lớn hơn 0.', true); return; }
+    runBusy(btn, 'Đang lưu…', async function () {
+      try {
+        await api.saveWatchlistItem({ symbol: symbol, name: fieldValue('fWatchName').trim() || symbol, price: price, assetId: fieldValue('fWatchAsset') });
+        await refreshData(true);
+        openWatchlistForm();
+        toast('Đã lưu mã quan tâm');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function removeWatchFromButton(btn) {
+    var symbol = btn.getAttribute('data-symbol');
+    runBusy(btn, 'Đang xoá…', async function () {
+      try {
+        await api.deleteWatchlistItem(symbol);
+        await refreshData(true);
+        openWatchlistForm();
+        toast('Đã xoá mã quan tâm');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  /* ========================= WEALTH: CHILDREN ========================= */
+
+  var CHILD_REQUEST_LABELS = {
+    pending: { label: 'Chờ duyệt', tone: 'wait' },
+    approved: { label: 'Đã duyệt, chờ mua', tone: 'info' },
+    purchased: { label: 'Đã mua', tone: 'ok' },
+    rejected: { label: 'Bị từ chối', tone: 'bad' },
+    cancelled: { label: 'Đã huỷ', tone: 'muted' },
+    refund_pending: { label: 'Đã mua, chờ hoàn tiền', tone: 'warn' },
+    refunded: { label: 'Đã hoàn tiền', tone: 'ok' }
+  };
+
+  function childRequestCard(row, parentMode) {
+    var child = findChild(row.childId);
+    var st = CHILD_REQUEST_LABELS[row.status] || CHILD_REQUEST_LABELS.pending;
+    var actions = '';
+    var urgentAck = row.urgent && row.status === 'approved' && row.urgentBy !== state.user &&
+      row.agreed[state.user] !== true && !row.urgentAck;
+    var urgentPending = row.urgent && !row.urgentAck;
+    if (parentMode) {
+      if (row.status === 'pending') {
+        if (row.overLimit) {
+          actions = '<button class="btn btn--primary btn--sm" type="button" data-act="open-allowance" data-child="' + esc(row.childId) + '">' + icon('plus', 14) + 'Cấp thêm hạn mức</button>' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="reject-child" data-id="' + esc(row.id) + '">Từ chối</button>';
+        } else {
+          actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="approve-child" data-id="' + esc(row.id) + '">' + icon('check', 15) + 'Duyệt</button>' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="urgent-child" data-id="' + esc(row.id) + '">' + icon('bolt', 14) + 'Duyệt gấp</button>' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="reject-child" data-id="' + esc(row.id) + '">Từ chối</button>';
+        }
+      } else if (row.status === 'approved') {
+        if (urgentAck) {
+          actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="ack-child-urgent-yes" data-id="' + esc(row.id) + '">Xác nhận gấp</button>' +
+            '<button class="btn btn--ghost btn--sm" type="button" data-act="ack-child-urgent-no" data-id="' + esc(row.id) + '">Phản đối</button>';
+        } else if (urgentPending) {
+          actions = '<span class="trade-wait">' + icon('clock', 13) + 'Chờ người còn lại xác nhận gấp</span>';
+        } else {
+          actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="complete-child" data-id="' + esc(row.id) + '">Xác nhận đã mua</button>';
+        }
+      } else if (row.status === 'purchased') {
+        actions = '<button class="btn btn--ghost btn--sm" type="button" data-act="refund-child" data-id="' + esc(row.id) + '">Yêu cầu hoàn tiền</button>';
+      } else if (row.status === 'refund_pending') {
+        actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="confirm-refund" data-id="' + esc(row.id) + '">Xác nhận đã nhận lại tiền</button>';
+      }
+    } else {
+      if (row.status === 'approved') {
+        if (urgentPending) {
+          actions = '<span class="trade-wait">' + icon('clock', 13) + 'Chờ bố mẹ xác nhận gấp</span>';
+        } else {
+          actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="complete-child" data-id="' + esc(row.id) + '">Đã mua</button>';
+        }
+      }
+      if (row.status === 'pending' || row.status === 'approved') {
+        actions += '<button class="btn btn--ghost btn--sm" type="button" data-act="cancel-child" data-id="' + esc(row.id) + '">Huỷ yêu cầu</button>';
+      } else if (row.status === 'purchased') {
+        actions = '<button class="btn btn--ghost btn--sm" type="button" data-act="refund-child" data-id="' + esc(row.id) + '">Yêu cầu hoàn tiền</button>';
+      }
+    }
+    var allocations = row.allocations || [];
+    var deductions = row.deductions || [];
+    var allocTotal = allocations.reduce(function (sum, d) { return sum + (Number(d.amount) || 0); }, 0);
+    var deductedTotal = deductions.reduce(function (sum, d) { return sum + (Number(d.amount) || 0); }, 0);
+    var missing = Math.max(0, (Number(row.amount) || 0) - allocTotal);
+    return '<div class="child-request">' +
+      '<div class="child-request-head"><div><b>' + esc(row.title) + '</b>' +
+      '<p>' + esc(child ? child.name : 'Con') + ' · ' + fmtDate(row.date) + ' · ' + esc(categoryLabel(row.category || 'other', 'expenses')) + '</p></div>' +
+      '<strong>' + money(row.amount) + '</strong></div>' +
+      '<div class="child-request-foot">' + statusChip(st.label, st.tone) +
+      ((row.status === 'pending' || row.status === 'approved') ? approvalChipsHtml(row.agreed) : '') +
+      (row.status === 'refund_pending' ? refundChipsHtml(row.refundAgreed) : '') +
+      (row.urgent ? '<span class="mini-status is-warn">' + icon('bolt', 12) + 'Duyệt gấp</span>' : '') +
+      (row.urgentAck === 'ok' ? '<span class="mini-status is-ok">Đã xác nhận gấp</span>' : '') +
+      (row.urgentAck === 'no' ? '<span class="mini-status is-bad">Phản đối gấp</span>' : '') +
+      (row.overLimit ? '<span class="mini-status is-warn">Vượt hạn mức</span>' : '') +
+      ((row.status === 'pending' || row.status === 'approved') && allocTotal ? '<span class="child-request-alloc">Giữ chỗ ' + money(allocTotal) + '</span>' : '') +
+      ((row.status === 'purchased' || row.status === 'refund_pending') && deductedTotal ? '<span class="child-request-alloc">Đã trừ ' + money(deductedTotal) + '</span>' : '') +
+      (row.status === 'refunded' ? '<span class="child-request-alloc">Đã hoàn ' + money(row.amount) + '</span>' : '') +
+      (row.overLimit && missing ? '<span class="child-request-alloc is-warn">Cần cấp thêm ' + money(missing) + '</span>' : '') +
+      (actions ? '<div class="trade-actions">' + actions + '</div>' : '') + '</div></div>';
+  }
+
+  function childCardHtml(child) {
+    var m = childMetrics(child.id);
+    var pct = m.total ? Math.min(100, Math.round((m.used / m.total) * 100)) : 0;
+    return '<article class="child-card"><div class="child-card-head"><span class="avatar avatar--c' + (state.data.children.indexOf(child) % 6) + '">' + esc(initials(child.name)) + '</span>' +
+      '<div><h3>' + esc(child.name) + '</h3><p>' + esc(child.role) + '</p></div>' +
+      '<button class="btn btn--ghost btn--sm" type="button" data-act="open-child" data-id="' + esc(child.id) + '">Xem</button></div>' +
+      '<div class="child-balance"><span>Còn có thể xin</span><b>' + money(m.available) + '</b></div>' +
+      '<div class="child-progress"><span style="width:' + pct + '%"></span></div>' +
+      '<div class="child-card-meta"><span>Đã dùng ' + money(m.used) + '</span><span>Giữ chỗ ' + money(m.reserved) + '</span></div>' +
+      '<button class="section-link child-link" type="button" data-act="preview-child" data-id="' + esc(child.id) + '">Xem như con</button></article>';
+  }
+
+  function renderChildren() {
+    var kids = state.data.children || [];
+    var total = kids.reduce(function (s, c) { return s + childMetrics(c.id).total; }, 0);
+    var used = kids.reduce(function (s, c) { return s + childMetrics(c.id).used; }, 0);
+    var available = kids.reduce(function (s, c) { return s + childMetrics(c.id).available; }, 0);
+    var contributed = kids.reduce(function (s, c) { return s + childMetrics(c.id).contributed; }, 0);
+    var pendingRequests = state.data.childRequests.filter(function (r) { return r.status === 'pending' || r.status === 'approved' || r.status === 'refund_pending'; });
+    var pendingContribs = state.data.contributions.filter(function (c) { return c.status === 'pending'; });
+    var html = pageHead('Con', kids.length + ' tài khoản con · hạn mức là mức tối đa được xin, không phải tiền đã cấp.',
+      '<button class="btn btn--secondary" type="button" data-act="open-parent-child-request">' + icon('plus', 17) + 'Tạo yêu cầu</button>' +
+      '<button class="btn btn--secondary" type="button" data-act="open-child-account">' + icon('child', 17) + 'Thêm con</button>' +
+      '<button class="btn btn--primary" type="button" data-act="open-allowance">' + icon('plus', 18) + 'Cấp hạn mức</button>');
+    html += '<div class="stat-row stat-row--children">' +
+      '<article class="stat-card"><span class="stat-label">Tổng hạn mức</span><span class="stat-value">' + money(total) + '</span><span class="stat-sub">Đang còn hiệu lực</span></article>' +
+      '<article class="stat-card"><span class="stat-label">Đã dùng</span><span class="stat-value is-expense">' + money(used) + '</span><span class="stat-sub">Đã mua và trừ hạn mức</span></article>' +
+      '<article class="stat-card"><span class="stat-label">Còn có thể xin</span><span class="stat-value is-income">' + money(available) + '</span><span class="stat-sub">Sau khi trừ giữ chỗ</span></article>' +
+      '<article class="stat-card"><span class="stat-label">Con đã đóng góp</span><span class="stat-value">' + money(contributed) + '</span><span class="stat-sub">Đã nhận vào quỹ chung</span></article></div>';
+    html += '<div class="child-grid">' + (kids.length ? kids.map(childCardHtml).join('') : emptyState({ icon: 'child', title: 'Chưa có tài khoản con', text: 'Tạo tài khoản con để đặt hạn mức và duyệt chi tiêu riêng.' })) + '</div>';
+    html += '<div class="section"><div class="section-head"><h2 class="section-title">Yêu cầu của con</h2><span class="section-note">' + pendingRequests.length + ' đang xử lý</span></div>' +
+      (pendingRequests.length ? '<div class="request-stack">' + pendingRequests.map(function (r) { return childRequestCard(r, true); }).join('') + '</div>'
+        : '<div class="card card-pad"><p class="section-empty">Không có yêu cầu nào đang chờ.</p></div>') + '</div>';
+    html += '<div class="section"><div class="section-head"><h2 class="section-title">Đóng góp chờ xác nhận</h2><span class="section-note">' + pendingContribs.length + '</span></div>' +
+      (pendingContribs.length ? '<div class="request-stack">' + pendingContribs.map(function (c) {
+        var child = findChild(c.childId);
+        return '<div class="child-request"><div class="child-request-head"><div><b>' + esc(child ? child.name : 'Con') + '</b><p>' + fmtDate(c.date) + ' · ' + esc(c.note || 'Đóng góp') + '</p></div><strong>' + money(c.amount) + '</strong></div>' +
+          '<div class="child-request-foot">' + statusChip('Chờ xác nhận', 'wait') +
+          '<div class="trade-actions"><button class="btn btn--secondary btn--sm" type="button" data-act="confirm-contribution" data-id="' + esc(c.id) + '">Xác nhận đã nhận tiền</button></div></div></div>';
+      }).join('') + '</div>' : '<div class="card card-pad"><p class="section-empty">Không có đóng góp đang chờ.</p></div>') + '</div>';
+    return html;
+  }
+
+  function openChildAccountForm() {
+    var body = '<div class="field"><span>Tên của con</span><input class="input" id="fChildName" maxlength="40" placeholder="Ví dụ: Bé An"></div>' +
+      '<div class="field"><span>Mô tả / tuổi</span><input class="input" id="fChildRole" maxlength="40" placeholder="Ví dụ: Con gái · 10 tuổi"></div>' +
+      '<div class="field"><span>Tên đăng nhập</span><input class="input" id="fChildUsername" maxlength="40" autocomplete="off" placeholder="be-an"></div>' +
+      '<div class="field"><span>Mật khẩu ban đầu</span><input class="input" id="fChildPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"></div>' +
+      '<div class="field"><span>Email đăng nhập <span class="opt">(không bắt buộc)</span></span><input class="input" id="fChildEmail" type="email" inputmode="email" maxlength="80" placeholder="bean@giadinh.vn"></div>' +
+      '<p class="form-note">' + icon('lock', 16) + '<span>Con đăng nhập bằng tên đăng nhập hoặc email. Tài khoản con chỉ nhận dữ liệu của chính con; bố mẹ có thể khoá hoặc đặt lại mật khẩu sau.</span></p>';
+    openFeatureSheet('Thêm tài khoản con', 'Tạo không gian riêng cho con trong gia đình.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-child-account">' + icon('check', 17) + 'Tạo tài khoản</button>', 'child-account-form');
+  }
+
+  function saveChildAccountFromForm(btn) {
+    var name = fieldValue('fChildName').trim();
+    if (!name) { toast('Nhập tên của con.', true); return; }
+    runBusy(btn, 'Đang tạo…', async function () {
+      try {
+        await api.saveChild({ name: name, role: fieldValue('fChildRole').trim() || 'Con', username: fieldValue('fChildUsername').trim(), password: fieldValue('fChildPassword'), email: fieldValue('fChildEmail').trim() });
+        await refreshData(true);
+        closeFeatureSheet();
+        toast('Đã tạo tài khoản con');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function openAllowanceForm(childId) {
+    var child = childId ? findChild(childId) : null;
+    var options = state.data.children.map(function (c) {
+      return '<option value="' + esc(c.id) + '"' + (child && child.id === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+    }).join('');
+    var body = '<div class="field"><span>Tài khoản con</span><select class="input" id="fAllowChild">' + options + '</select></div>' +
+      '<div class="field"><span>Tên khoản hạn mức</span><input class="input" id="fAllowLabel" maxlength="60" value="Cấp thêm"></div>' +
+      '<div class="field"><span>Số tiền</span><input class="input" id="fAllowAmount" inputmode="numeric" placeholder="0"></div>' +
+      '<div class="field"><span>Hạn sử dụng</span><select class="input" id="fAllowExpiry"><option value="1d">1 ngày</option><option value="1w">1 tuần</option><option value="1m" selected>1 tháng</option><option value="1y">1 năm</option><option value="custom">Đến ngày cụ thể</option><option value="">Không thời hạn</option></select></div>' +
+      '<div class="field" id="fAllowCustomWrap" hidden><span>Ngày hết hạn</span><input class="input" id="fAllowCustom" type="date"></div>' +
+      '<div class="field"><span>Tự cấp lại</span><select class="input" id="fAllowPeriod"><option value="extra" selected>Không tự cấp lại</option><option value="weekly">Hàng tuần</option><option value="monthly">Hàng tháng</option><option value="yearly">Hàng năm</option></select></div>' +
+      '<p class="form-note">' + icon('info', 16) + '<span>Hạn mức chỉ là mức tối đa con được xin. Nếu chọn tự cấp lại, khi khoản hạn mức hết hạn hệ thống sẽ sinh một kỳ mới cùng số tiền. Cấp hạn mức không trừ quỹ.</span></p>';
+    openFeatureSheet('Cấp hạn mức', 'Đặt mức tối đa cho một khoảng thời gian.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-allowance">' + icon('check', 17) + 'Lưu hạn mức</button>', 'allowance-form');
+  }
+
+  function expiryFromSelect(value) {
+    if (!value) return '';
+    if (value === 'custom') return fieldValue('fAllowCustom');
+    var d = new Date();
+    if (value === '1d') d.setDate(d.getDate() + 1);
+    if (value === '1w') d.setDate(d.getDate() + 7);
+    if (value === '1m') d.setMonth(d.getMonth() + 1);
+    if (value === '1y') d.setFullYear(d.getFullYear() + 1);
+    return dateInputValue(d.toISOString());
+  }
+
+  function saveAllowanceFromForm(btn) {
+    var amount = fieldNumber('fAllowAmount');
+    if (amount <= 0) { toast('Nhập hạn mức lớn hơn 0.', true); return; }
+    runBusy(btn, 'Đang lưu…', async function () {
+      try {
+        await api.saveAllowance({ childId: fieldValue('fAllowChild'), label: fieldValue('fAllowLabel').trim(), amount: amount, expiresAt: expiryFromSelect(fieldValue('fAllowExpiry')), period: fieldValue('fAllowPeriod') || 'extra' });
+        await refreshData(true);
+        closeFeatureSheet();
+        toast('Đã cấp hạn mức');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function allowanceHtml(child) {
+    var list = state.data.allowances.filter(function (a) { return a.childId === child.id; }).slice().sort(function (a, b) {
+      var aExp = a.expiresAt || '';
+      var bExp = b.expiresAt || '';
+      if (!aExp && bExp) return 1;
+      if (aExp && !bExp) return -1;
+      return String(aExp).localeCompare(String(bExp)) || String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
+    var m = childMetrics(child.id);
+    var firstActive = m.active[0] || null;
+    return '<div class="detail-section"><div class="detail-section-head"><h4>Hạn mức</h4><span>' + list.length + ' khoản · trừ gần hết hạn trước</span></div>' +
+      '<div class="allowance-totals"><span>Đã dùng <b>' + money(m.used) + '</b></span>' +
+      '<span>Trong đó đã dùng khoản hết hạn <b>' + money(m.expiredUsed) + '</b></span>' +
+      '<span>Đang giữ chỗ <b>' + money(m.reserved) + '</b></span>' +
+      '<span>Đã hết hạn <b>' + money(m.expired) + '</b></span></div>' +
+      (list.length ? '<div class="allowance-list">' + list.map(function (a) {
+        var expired = a.expiresAt && toDate(a.expiresAt) && toDate(a.expiresAt).getTime() < new Date().setHours(0, 0, 0, 0);
+        var remain = Math.max(0, (Number(a.amount) || 0) - (Number(a.used) || 0));
+        return '<div class="allowance-row' + (expired ? ' is-expired' : '') + '"><div><b>' + esc(a.label) + '</b>' +
+          '<p>' + (a.expiresAt ? 'Hết hạn ' + fmtDate(a.expiresAt) : 'Không thời hạn') + '</p></div>' +
+          '<div class="allowance-values"><b>' + money(remain) + '</b><small>còn lại / ' + money(a.amount) + '</small></div>' +
+          statusChip(expired ? 'Hết hạn' : (a === firstActive ? 'Trừ trước' : 'Đang hiệu lực'), expired ? 'muted' : (a === firstActive ? 'info' : 'ok')) + '</div>';
+      }).join('') + '</div>' : '<p class="section-empty">Chưa có hạn mức.</p>') + '</div>';
+  }
+
+  function openChildSelfPasswordForm() {
+    var body = '<div class="field"><span>Mật khẩu hiện tại</span><input class="input" id="fChildCurrentPassword" type="password" maxlength="64" autocomplete="current-password"></div>' +
+      '<div class="field"><span>Mật khẩu mới</span><input class="input" id="fChildSelfNewPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"></div>' +
+      '<div class="field"><span>Nhập lại mật khẩu mới</span><input class="input" id="fChildSelfNewPasswordConfirm" type="password" maxlength="64" autocomplete="new-password"></div>' +
+      '<p class="form-note">' + icon('lock', 16) + '<span>Mật khẩu chỉ dùng cho tài khoản con. Bố mẹ vẫn có thể đặt lại nếu con quên.</span></p>';
+    openFeatureSheet('Đổi mật khẩu', 'Cập nhật mật khẩu đăng nhập của con.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-child-self-password">' + icon('check', 17) + 'Lưu mật khẩu</button>', 'child-self-password-form');
+  }
+
+  function saveChildSelfPasswordFromForm(btn) {
+    var current = fieldValue('fChildCurrentPassword');
+    var pass = fieldValue('fChildSelfNewPassword');
+    var confirm = fieldValue('fChildSelfNewPasswordConfirm');
+    if (pass.length < 6) { toast('Mật khẩu mới cần ít nhất 6 ký tự.', true); return; }
+    if (pass !== confirm) { toast('Mật khẩu nhập lại chưa khớp.', true); return; }
+    runBusy(btn, 'Đang lưu…', async function () {
+      try {
+        await api.changeChildPassword(current, pass);
+        closeFeatureSheet();
+        toast('Đã đổi mật khẩu');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function openChildPasswordForm(childId) {
+    var child = findChild(childId);
+    if (!child) return;
+    state.featureChildId = childId;
+    var body = '<div class="detail-summary"><span class="avatar avatar--lg">' + esc(initials(child.name)) + '</span><div><b>' + esc(child.name) + '</b><p>Tên đăng nhập: ' + esc(child.username || '—') + '</p></div></div>' +
+      '<div class="field"><span>Mật khẩu mới</span><input class="input" id="fChildNewPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"></div>' +
+      '<div class="field"><span>Nhập lại mật khẩu</span><input class="input" id="fChildNewPasswordConfirm" type="password" maxlength="64" autocomplete="new-password"></div>' +
+      '<p class="form-note">' + icon('lock', 16) + '<span>Chỉ bố mẹ đặt lại được mật khẩu. Con có thể đổi mật khẩu của mình trong phần tài khoản.</span></p>';
+    openFeatureSheet('Đặt lại mật khẩu', 'Cập nhật mật khẩu đăng nhập cho con.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-child-password">' + icon('check', 17) + 'Lưu mật khẩu</button>', 'child-password-form');
+  }
+
+  function saveChildPasswordFromForm(btn) {
+    var pass = fieldValue('fChildNewPassword');
+    var confirm = fieldValue('fChildNewPasswordConfirm');
+    if (pass.length < 6) { toast('Mật khẩu cần ít nhất 6 ký tự.', true); return; }
+    if (pass !== confirm) { toast('Mật khẩu nhập lại chưa khớp.', true); return; }
+    runBusy(btn, 'Đang lưu…', async function () {
+      try {
+        await api.setChildPassword(state.featureChildId, pass);
+        await refreshData(true);
+        closeFeatureSheet();
+        toast('Đã đặt lại mật khẩu');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function toggleChildActiveFromButton(btn) {
+    var child = findChild(state.featureChildId);
+    if (!child) return;
+    var next = child.active === false;
+    runBusy(btn, 'Đang lưu…', async function () {
+      try {
+        await api.setChildActive(child.id, next);
+        await refreshData(true);
+        openChildDetail(child.id);
+        toast(next ? 'Đã mở khoá tài khoản con' : 'Đã khoá tài khoản con');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function openChildDetail(childId) {
+    var child = findChild(childId);
+    if (!child) return;
+    state.featureChildId = childId;
+    var m = childMetrics(childId);
+    var requests = state.data.childRequests.filter(function (r) { return r.childId === childId; })
+      .sort(function (a, b) { return atTime(b.createdAt) - atTime(a.createdAt); });
+    var contributors = state.data.contributions.filter(function (c) { return c.childId === childId; });
+    var body = '<div class="asset-detail-head"><span class="avatar avatar--lg">' + esc(initials(child.name)) + '</span>' +
+      '<div class="asset-detail-copy"><h3>' + esc(child.name) + '</h3><p>' + esc(child.role) + ' · ' + esc(child.email) + ' · ' + esc(child.username || '') + ' · ' + (child.active === false ? 'Đã khoá' : 'Đang hoạt động') + '</p></div></div>' +
+      '<div class="child-summary"><span><small>Còn có thể xin</small><b>' + money(m.available) + '</b></span>' +
+      '<span><small>Đã dùng</small><b>' + money(m.used) + '</b></span><span><small>Giữ chỗ</small><b>' + money(m.reserved) + '</b></span>' +
+      '<span><small>Đã đóng góp</small><b>' + money(m.contributed) + '</b></span></div>' +
+      allowanceHtml(child) +
+      '<div class="detail-section"><div class="detail-section-head"><h4>Yêu cầu chi tiêu</h4><span>' + requests.length + '</span></div>' +
+      (requests.length ? '<div class="request-stack">' + requests.map(function (r) { return childRequestCard(r, true); }).join('') + '</div>' : '<p class="section-empty">Chưa có yêu cầu.</p>') + '</div>' +
+      '<div class="detail-section"><div class="detail-section-head"><h4>Đóng góp</h4><span>' + contributors.length + '</span></div>' +
+      (contributors.length ? contributors.map(function (c) {
+        return '<div class="contribution-row"><span>' + fmtDate(c.date) + ' · ' + esc(c.note || 'Đóng góp') + '</span><b>' + money(c.amount) + '</b>' +
+          statusChip(c.status === 'received' ? 'Đã nhận' : 'Chờ xác nhận', c.status === 'received' ? 'ok' : 'wait') + '</div>';
+      }).join('') : '<p class="section-empty">Chưa có đóng góp.</p>') + '</div>' +
+      '<button class="btn btn--secondary btn--block" type="button" data-act="preview-child" data-id="' + esc(child.id) + '">' + icon('eye', 17) + 'Xem như con</button>';
+    openFeatureSheet(child.name, 'Hạn mức, yêu cầu và đóng góp của con.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--ghost" type="button" data-act="child-password">Đặt lại mật khẩu</button>' +
+      '<button class="btn btn--ghost" type="button" data-act="child-toggle">' + (child.active === false ? 'Mở khoá' : 'Khoá') + ' tài khoản</button>' +
+      '<button class="btn btn--primary" type="button" data-act="open-allowance" data-child="' + esc(child.id) + '">' + icon('plus', 16) + 'Cấp hạn mức</button>', 'child-detail');
+  }
+
+  function contributionRow(c, childMode) {
+    var st = c.status === 'received' ? { label: 'Đã nhận', tone: 'ok' } : (c.status === 'rejected' ? { label: 'Bị từ chối', tone: 'bad' } : { label: 'Chờ xác nhận', tone: 'wait' });
+    return '<div class="child-request"><div class="child-request-head"><div><b>' + (childMode ? 'Đóng góp' : (findChild(c.childId) ? findChild(c.childId).name : 'Con')) + '</b>' +
+      '<p>' + fmtDate(c.date) + ' · ' + esc(c.note || 'Không ghi chú') + '</p></div><strong>' + money(c.amount) + '</strong></div>' +
+      '<div class="child-request-foot">' + statusChip(st.label, st.tone) + '</div></div>';
+  }
+
+  function openChildRequestForm(childId, parentMode) {
+    var targetId = childId || state.childId;
+    if (parentMode && !findChild(targetId)) targetId = state.data.children[0] ? state.data.children[0].id : '';
+    var options = parentMode ? state.data.children.map(function (c) {
+      return '<option value="' + esc(c.id) + '"' + (c.id === targetId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+    }).join('') : '';
+    var m = childMetrics(targetId);
+    var body = (parentMode
+      ? '<label class="field"><span>Tạo cho</span><select class="input" id="fChildPick">' + options + '</select></label>'
+      : '') +
+      '<div class="form-grid">' +
+      '<label class="field form-grid-wide"><span>Tên món</span><input class="input" id="fChildTitle" maxlength="70" placeholder="Ví dụ: Sách bài tập"></label>' +
+      '<label class="field"><span>Số tiền</span><input class="input" id="fChildAmount" inputmode="numeric" placeholder="0"></label>' +
+      '<label class="field"><span>Nhóm chi</span><select class="input" id="fChildCategory">' +
+      ['education', 'shopping', 'entertainment', 'food', 'other'].map(function (id) { return '<option value="' + id + '">' + esc(categoryLabel(id, 'expenses')) + '</option>'; }).join('') +
+      '</select></label><label class="field form-grid-wide"><span>Lý do</span><textarea class="textarea" id="fChildReason" rows="3" maxlength="200" placeholder="Vì sao cần khoản này?"></textarea></label></div>' +
+      '<p class="form-note">' + icon('info', 16) + '<span>Còn có thể xin <b>' + money(m.available) + '</b>. Khoản vượt hạn mức vẫn gửi được; bố mẹ sẽ cấp thêm hạn mức trước khi duyệt.</span></p>';
+    openFeatureSheet(parentMode ? 'Tạo yêu cầu chi cho con' : 'Xin chi tiêu',
+      parentMode ? 'Bố mẹ tạo trước; hai người vẫn cần duyệt.' : 'Gửi yêu cầu để bố mẹ duyệt.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-child-request">' + icon('check', 17) + 'Gửi yêu cầu</button>', 'child-request-form');
+    state.featureChildId = targetId;
+    state.featureParentChildRequest = !!parentMode;
+  }
+
+  function saveChildRequestFromForm(btn) {
+    var amount = fieldNumber('fChildAmount');
+    var title = fieldValue('fChildTitle').trim();
+    if (!title) { toast('Nhập tên món.', true); return; }
+    if (amount <= 0) { toast('Nhập số tiền lớn hơn 0.', true); return; }
+    var parentMode = !!state.featureParentChildRequest;
+    var targetId = parentMode ? (fieldValue('fChildPick') || state.featureChildId) : state.childId;
+    var m = childMetrics(targetId);
+    runBusy(btn, 'Đang gửi…', async function () {
+      try {
+        var payload = { title: title, amount: amount, category: fieldValue('fChildCategory'), reason: fieldValue('fChildReason').trim(), date: dateInputValue(new Date().toISOString()) };
+        if (parentMode) payload.childId = targetId;
+        await api.addChildRequest(payload);
+        await refreshData(true);
+        closeFeatureSheet();
+        toast(amount > m.available ? 'Đã gửi — khoản này vượt hạn mức, cần cấp thêm trước khi duyệt' : 'Đã gửi yêu cầu');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function openContributionForm() {
+    var m = childMetrics(state.childId);
+    var body = '<div class="field"><span>Số tiền đóng góp</span><input class="input" id="fContribAmount" inputmode="numeric" placeholder="0"></div>' +
+      '<div class="field"><span>Ghi chú</span><input class="input" id="fContribNote" maxlength="100" placeholder="Ví dụ: tiền mừng tuổi"></div>' +
+      '<div class="field"><span>Ngày</span><input class="input" id="fContribDate" type="date" value="' + dateInputValue(new Date().toISOString()) + '"></div>' +
+      '<p class="form-note">' + icon('info', 16) + '<span>Bố mẹ cần xác nhận đã nhận tiền. Khoản này chỉ cộng vào quỹ khi đủ hai người xác nhận.</span></p>';
+    openFeatureSheet('Đóng góp cho gia đình', 'Cảm ơn con đã chia sẻ.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-contribution">' + icon('check', 17) + 'Gửi đóng góp</button>', 'contribution-form');
+  }
+
+  function saveContributionFromForm(btn) {
+    var amount = fieldNumber('fContribAmount');
+    if (amount <= 0) { toast('Nhập số tiền đóng góp.', true); return; }
+    runBusy(btn, 'Đang gửi…', async function () {
+      try {
+        await api.addContribution({ amount: amount, note: fieldValue('fContribNote').trim(), date: fieldValue('fContribDate') });
+        await refreshData(true);
+        closeFeatureSheet();
+        toast('Đã gửi đóng góp, chờ bố mẹ xác nhận');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function childSafetyFallbackHtml() {
+    return pageHead('Không gian của con', 'Màn hình gia đình không hiển thị cho tài khoản con.') +
+      fakeBalanceHtml() +
+      '<p class="form-note">' + icon('lock', 16) + '<span>Đây là thông tin giả để kiểm tra hệ thống, không phải số thật.</span></p>';
+  }
+
+  function restrictedViewHtml() {
+    var note = state.decoyNote || 'Số liệu số dư là dữ liệu giả để thử nghiệm hệ thống.';
+    return pageHead('Chế độ xem thử nghiệm', 'Chỉ bố mẹ (Luật hoặc Thương) mới xem được số liệu thật của gia đình.') +
+      '<section class="card card-pad">' +
+      '<p class="req-note is-bad">' + icon('lock', 15) + esc(note) + '</p>' +
+      '<p class="section-foot">Tài khoản này không đạt đủ hai lớp: quyền đọc bảng dữ liệu gia đình ở nguồn, và danh tính bố mẹ ' +
+      '(tên Luật hoặc Thương, vai cha hoặc mẹ). Toàn bộ số dư, thu chi, tài sản, vay nợ, ngân sách, báo cáo và thị trường đã bị ẩn.</p>' +
+      '</section>' +
+      fakeBalanceHtml();
+  }
+
+  function fakeBalanceHtml() {
+    var note = state.data.fakeBalanceNote || 'Đây là thông tin giả để kiểm tra hệ thống, không phải số thật.';
+    return '<section class="fake-balance-card" role="note" aria-label="Số dư giả để kiểm tra hệ thống">' +
+      '<div class="fake-balance-head"><span>Số dư thử nghiệm</span><span class="fake-balance-badge">Số giả</span></div>' +
+      '<span class="fake-balance-amount">' + money(state.data.fakeBalance) + '</span>' +
+      '<p class="fake-balance-note">' + icon('info', 15) + '<span>' + esc(note) + '</span></p></section>';
+  }
+
+  async function previewChild(childId) {
+    if (state.busy) return;
+    try {
+      var data = await api.loadChild(childId);
+      state.childPreview = true;
+      state.childReturnView = state.view;
+      applyData(data);
+      state.childPreview = true;
+      state.view = 'child-home';
+      closeFeatureSheet();
+      render();
+      window.scrollTo(0, 0);
+      toast('Đang xem giao diện của con');
+    } catch (err) { fail(err); }
+  }
+
+  async function exitChildPreview() {
+    if (!state.childPreview) return;
+    try {
+      var data = await api.load();
+      state.childPreview = false;
+      state.childMode = false;
+      state.childId = null;
+      applyData(data);
+      state.view = state.childReturnView || 'children';
+      render();
+      window.scrollTo(0, 0);
+      toast('Đã quay lại sổ gia đình');
+    } catch (err) { fail(err); }
+  }
+
+  function renderChildHome() {
+    var m = childMetrics(state.childId);
+    var requests = state.data.childRequests.slice().sort(function (a, b) { return atTime(b.createdAt) - atTime(a.createdAt); });
+    var html = pageHead('Của con', state.childPreview ? 'Đang xem như con · chỉ dữ liệu an toàn.' : 'Hạn mức và các khoản con đã xin.',
+      '<button class="btn btn--secondary" type="button" data-act="open-contribution">' + icon('gift', 17) + 'Đóng góp</button>' +
+      '<button class="btn btn--primary" type="button" data-act="open-child-request">' + icon('plus', 18) + 'Xin chi tiêu</button>');
+    html += '<section class="child-hero"><div class="child-hero-head"><span class="child-hero-label">Còn có thể xin</span>' +
+      '<span class="child-hero-avatar">' + esc(String(state.profile && state.profile.name || 'Con').charAt(0)) + '</span></div>' +
+      '<span class="child-hero-amount">' + money(m.available) + '</span>' +
+      '<p>Hạn mức tối đa còn lại sau khi trừ các yêu cầu đang chờ.</p>' +
+      '<div class="child-hero-meter"><span style="width:' + (m.total ? Math.min(100, Math.round((m.used / m.total) * 100)) : 0) + '%"></span></div>' +
+      '<div class="child-hero-foot"><span>Đã dùng ' + money(m.used) + '</span><span>Đang giữ chỗ ' + money(m.reserved) + '</span></div></section>';
+    html += '<div class="stat-row stat-row--child">' +
+      '<article class="stat-card"><span class="stat-label">Hạn mức còn hiệu lực</span><span class="stat-value">' + money(m.total) + '</span><span class="stat-sub">Tổng các khoản</span></article>' +
+      '<article class="stat-card"><span class="stat-label">Đã dùng</span><span class="stat-value is-expense">' + money(m.used) + '</span><span class="stat-sub">Gồm cả khoản đã hết hạn</span></article>' +
+      '<article class="stat-card"><span class="stat-label">Đang giữ chỗ</span><span class="stat-value">' + money(m.reserved) + '</span><span class="stat-sub">Cho yêu cầu chờ duyệt</span></article>' +
+      '<article class="stat-card"><span class="stat-label">Đã hết hạn</span><span class="stat-value ' + (m.expired ? 'is-expense' : '') + '">' + money(m.expired) + '</span><span class="stat-sub">Phần còn lại không dùng được</span></article>' +
+      '</div>';
+    html += '<div class="section"><div class="section-head"><h2 class="section-title">Hạn mức của con</h2></div>' +
+      allowanceHtml(state.profile) + '</div>';
+    html += '<div class="section"><div class="section-head"><h2 class="section-title">Yêu cầu của con</h2><span class="section-note">' + requests.length + '</span></div>' +
+      (requests.length ? '<div class="request-stack">' + requests.map(function (r) { return childRequestCard(r, false); }).join('') + '</div>' : '<div class="card card-pad"><p class="section-empty">Con chưa gửi yêu cầu nào.</p></div>') + '</div>';
+    html += '<div class="child-demo-foot"><span>Đây là không gian riêng của con. Con chỉ thấy hạn mức của mình; bố mẹ thấy hạn mức của tất cả các con.</span>' +
+      (state.childPreview ? '<button class="section-link" type="button" data-act="exit-child-preview">Thoát chế độ xem</button>' : '<span>Chế độ tài khoản con</span>') + '</div>';
+    return html;
+  }
+
+  function renderChildContribute() {
+    var m = childMetrics(state.childId);
+    var list = state.data.contributions.slice().sort(function (a, b) { return atTime(b.date) - atTime(a.date); });
+    var html = pageHead('Đóng góp', state.childPreview ? 'Đang xem như con · đóng góp của con.' : 'Cảm ơn con đã chia sẻ với gia đình.',
+      '<button class="btn btn--primary" type="button" data-act="open-contribution">' + icon('plus', 18) + 'Gửi đóng góp</button>');
+    html += '<section class="child-hero child-hero--contribute"><span class="child-hero-label">Tổng đã đóng góp</span>' +
+      '<span class="child-hero-amount">' + money(m.contributed) + '</span><p>Khoản đóng góp chỉ cộng vào quỹ khi cả bố và mẹ xác nhận đã nhận tiền.</p></section>';
+    html += '<div class="section"><div class="section-head"><h2 class="section-title">Lịch sử đóng góp</h2></div>' +
+      (list.length ? '<div class="request-stack">' + list.map(function (c) { return contributionRow(c, true); }).join('') + '</div>' : '<div class="card card-pad"><p class="section-empty">Con chưa đóng góp lần nào.</p></div>') + '</div>';
+    html += '<div class="child-demo-foot"><span>Khoản đóng góp chưa đủ xác nhận sẽ không cộng vào quỹ chung.</span>' +
+      (state.childPreview ? '<button class="section-link" type="button" data-act="exit-child-preview">Thoát chế độ xem</button>' : '<span>Chế độ tài khoản con</span>') + '</div>';
+    return html;
+  }
+
+  function openMoreSheet() {
+    var items = [
+      { id: 'loans', label: 'Vay nợ', icon: 'loan', sub: 'Theo dõi khoản vay và lãi' },
+      { id: 'children', label: 'Con', icon: 'child', sub: 'Hạn mức và yêu cầu của con' },
+      { id: 'report', label: 'Báo cáo', icon: 'report', sub: 'Dòng tiền và tài sản' },
+      { id: 'market', label: 'Thị trường', icon: 'market', sub: 'Giá và lãi suất tham khảo' }
+    ];
+    var body = '<div class="menu-list">' + items.map(function (item) {
+      return '<button class="menu-row" type="button" data-act="nav" data-view="' + item.id + '">' +
+        icon(item.icon, 20) + '<span class="menu-row-main"><b>' + item.label + '</b><small>' + item.sub + '</small></span>' + icon('chevron', 17) + '</button>';
+    }).join('') + '</div>';
+    state.featureType = 'more';
+    $('#moreBody').innerHTML = body;
+    openDialog($('#moreSheet'), '#moreBody .menu-row');
+  }
+
   function render() {
     renderNav();
     var content = $('#content');
     if (!content) return;
     if (state.loading) {
-      content.innerHTML = pageHead('Tổng quan', 'Đang tải sổ của gia đình…') +
+      content.innerHTML = pageHead(state.childMode ? 'Của con' : 'Tổng quan', 'Đang tải sổ của gia đình…') +
         '<div class="skeleton-block" style="height:150px"></div>' +
         '<div class="skeleton-grid" style="margin-top:12px">' +
         '<div class="skeleton-block" style="height:88px"></div><div class="skeleton-block" style="height:88px"></div></div>' +
@@ -1311,15 +2808,34 @@ import * as api from './api.js?v=20261127a';
       return;
     }
     var view = state.view;
+    if (state.restricted) {
+      content.innerHTML = restrictedViewHtml();
+      return;
+    }
+    if (state.childMode) {
+      if (view !== 'child-home' && view !== 'child-contribute') {
+        content.innerHTML = childSafetyFallbackHtml();
+        return;
+      }
+      content.innerHTML = view === 'child-contribute' ? renderChildContribute() : renderChildHome();
+      return;
+    }
     if (view === 'income') content.innerHTML = renderIncome();
     else if (view === 'expenses') content.innerHTML = renderExpenses();
     else if (view === 'loans') content.innerHTML = renderLoans();
     else if (view === 'report') content.innerHTML = renderReport();
+    else if (view === 'assets') content.innerHTML = renderAssets();
+    else if (view === 'market') content.innerHTML = renderMarket();
+    else if (view === 'children') content.innerHTML = renderChildren();
     else content.innerHTML = renderOverview();
   }
 
   function go(view) {
-    if (['overview', 'income', 'expenses', 'loans', 'report'].indexOf(view) === -1) view = 'overview';
+    if (state.restricted) { state.view = 'restricted'; render(); return; }
+    var allowed = state.childMode
+      ? ['child-home', 'child-contribute']
+      : ['overview', 'income', 'expenses', 'loans', 'report', 'assets', 'market', 'children'];
+    if (allowed.indexOf(view) === -1) view = state.childMode ? 'child-home' : 'overview';
     state.view = view;
     render();
     window.scrollTo(0, 0);
@@ -1758,7 +3274,25 @@ import * as api from './api.js?v=20261127a';
   function openAccount() {
     var body = $('#accountBody');
     if (!body) return;
+    var accountSub = $('#accountSub');
+    if (accountSub) accountSub.textContent = state.childMode ? 'Tài khoản con · dữ liệu an toàn' : 'Hai người ngang quyền trong sổ này.';
     var me = state.profile || {};
+    if (state.childMode) {
+      var decoyLine = state.decoyNote || 'Số liệu số dư là dữ liệu giả để thử nghiệm hệ thống.';
+      var introLine = state.restricted
+        ? 'Chỉ bố mẹ (Luật hoặc Thương) mới xem được số liệu thật. Tài khoản này đang ở chế độ xem thử nghiệm.'
+        : 'Đây là không gian riêng của con. Con chỉ thấy hạn mức, yêu cầu và đóng góp của mình; không thấy số dư hay dữ liệu của bố mẹ.';
+      body.innerHTML = '<div class="account-head">' + avatar(state.user) +
+        '<div class="account-text"><p class="account-name">' + esc(me.name || 'Con') + '</p>' +
+        '<p class="account-mail">' + esc(me.email || 'Tài khoản con') + '</p></div></div>' +
+        '<div class="form-note">' + icon('lock', 16) + '<span>' + esc(introLine) + '</span></div>' +
+        '<p class="req-note is-bad" style="margin-top:12px">' + icon('alert', 15) + esc(decoyLine) + '</p>' +
+        '<p class="card-sub">Nếu thấy số dư ở bất kỳ đâu trong lúc hệ thống đang lỗi, đó là số giả để thử nghiệm, không phải số thật của bố mẹ.</p>' +
+        (state.restricted ? '' : '<button class="btn btn--secondary btn--block" type="button" data-act="child-self-password">' + icon('lock', 17) + 'Đổi mật khẩu</button>') +
+        '<button class="btn btn--danger btn--block" type="button" data-act="logout" style="margin-top:12px">' + icon('logout', 17) + 'Đăng xuất</button>';
+      openDialog($('#accountSheet'), '#accountBody .btn');
+      return;
+    }
     var rows = state.members.map(function (m) {
       return '<div class="person-row">' + avatar(m.id, 'avatar--sm') +
         '<div class="person-text"><p class="person-name">' + esc(m.name || 'Thành viên') + '</p>' +
@@ -2230,7 +3764,7 @@ import * as api from './api.js?v=20261127a';
     if (done) done.hidden = true;
     if (resetLink) {
       resetLink.hidden = true;
-      resetLink.setAttribute('href', 'reset-password.html');
+      resetLink.setAttribute('href', 'reset-password.html?token=demo');
     }
     if (email) {
       email.value = '';
@@ -2353,7 +3887,10 @@ import * as api from './api.js?v=20261127a';
 
   function enterApp(withSkeleton) {
     var hashView = (location.hash || '').replace('#', '');
-    state.view = ['overview', 'income', 'expenses', 'loans', 'report'].indexOf(hashView) !== -1 ? hashView : 'overview';
+    var allowed = state.childMode
+      ? ['child-home', 'child-contribute']
+      : ['overview', 'income', 'expenses', 'loans', 'report', 'assets', 'market', 'children'];
+    state.view = allowed.indexOf(hashView) !== -1 ? hashView : (state.childMode ? 'child-home' : 'overview');
     $('#loginView').hidden = true;
     $('#appView').hidden = false;
     state.loggedIn = true;
@@ -2376,7 +3913,24 @@ import * as api from './api.js?v=20261127a';
     state.user = null;
     state.profile = null;
     state.members = [];
-    state.data = { incomes: [], expenses: [], loans: [], loanPayments: [], budgets: [] };
+    state.data = {
+      incomes: [], expenses: [], loans: [], loanPayments: [], budgets: [],
+      assets: [], assetTrades: [], children: [], allowances: [], childRequests: [],
+      contributions: [], market: null, audit: [], fakeBalance: 0, fakeBalanceNote: ''
+    };
+    state.childMode = false;
+    state.childId = null;
+    state.childPreview = false;
+    state.childReturnView = null;
+    document.body.classList.remove('is-child-mode');
+    state.assetFilter = 'all';
+    state.assetSearch = '';
+    state.editingAssetTrade = null;
+    state.assetsVisible = false;
+    if (state.assetsTimer) {
+      clearTimeout(state.assetsTimer);
+      state.assetsTimer = null;
+    }
     state.loading = true;
     state.loggedIn = false;
     state.busy = false;
@@ -2413,11 +3967,30 @@ import * as api from './api.js?v=20261127a';
       state.profile = data.me;
     }
     state.members = data.members || [];
+    state.adults = data.adults || [];
+    state.childMode = !!data.childMode;
+    state.restricted = !!data.restricted;
+    state.decoyNote = data.decoyNote || '';
+    state.childId = data.child ? data.child.id : null;
     state.data.incomes = data.incomes || [];
     state.data.expenses = data.expenses || [];
     state.data.loans = data.loans || [];
     state.data.loanPayments = data.loanPayments || [];
     state.data.budgets = data.budgets || [];
+    state.data.assets = data.assets || [];
+    state.data.assetTrades = data.assetTrades || [];
+    state.data.children = data.children || [];
+    state.data.allowances = data.allowances || [];
+    state.data.childRequests = data.childRequests || [];
+    state.data.contributions = data.contributions || [];
+    state.data.market = data.market || null;
+    state.data.audit = data.audit || [];
+    state.data.fakeBalance = data.fakeBalance || 0;
+    state.data.fakeBalanceNote = data.fakeBalanceNote || '';
+    if (state.childMode) {
+      state.members = [];
+      if (['child-home', 'child-contribute'].indexOf(state.view) === -1) state.view = 'child-home';
+    }
     state.loading = false;
     state.lastSync = Date.now();
     if (data.v !== undefined) state.version = String(data.v);
@@ -2431,7 +4004,7 @@ import * as api from './api.js?v=20261127a';
       return refreshPromise.then(function () { return refreshData(silent); });
     }
     state.refreshing = true;
-    refreshPromise = api.load().then(function (data) {
+    refreshPromise = (state.childPreview && state.childId ? api.loadChild(state.childId) : api.load()).then(function (data) {
       if (!state.loggedIn) return;
       applyData(data);
       render();
@@ -3320,7 +4893,7 @@ import * as api from './api.js?v=20261127a';
     });
     var realIncome = incomes.filter(isRealIncome);
     var otherIncome = incomes.filter(isOtherIncome);
-    var spend = expenses.filter(isConsumptionExpense);
+    var spend = expenses.filter(function (e) { return isConsumptionExpense(e) && !isRefundedChildSpend(e); });
     var debt = expenses.filter(isDebtExpense);
     var incomeBy = {};
     var spendBy = {};
@@ -3336,6 +4909,7 @@ import * as api from './api.js?v=20261127a';
     });
     incomes.forEach(function (i) {
       if (i.category === 'loan_interest') flows.interestIn += i.amount;
+      else if (i.category === 'child_refund') flows.refund += i.amount;
       else if (flows[i.category] !== undefined) flows[i.category] += i.amount;
     });
     expenses.forEach(function (e) {
@@ -3419,7 +4993,7 @@ import * as api from './api.js?v=20261127a';
   function budgetSpent(key) {
     var spent = {};
     state.data.expenses.forEach(function (e) {
-      if (e.status !== 'purchased' || !isConsumptionExpense(e) || monthKey(e.purchasedAt) !== key) return;
+      if (e.status !== 'purchased' || !isConsumptionExpense(e) || isRefundedChildSpend(e) || monthKey(e.purchasedAt) !== key) return;
       spent[e.category] = (spent[e.category] || 0) + e.amount;
     });
     return spent;
@@ -3496,7 +5070,7 @@ import * as api from './api.js?v=20261127a';
         return i.member === m.id && isRealIncome(i) && monthKey(i.date) === key;
       }).reduce(function (s, i) { return s + i.amount; }, 0);
       var spent = state.data.expenses.filter(function (e) {
-        return e.requester === m.id && e.status === 'purchased' && isConsumptionExpense(e) && monthKey(e.purchasedAt) === key;
+        return e.requester === m.id && e.status === 'purchased' && isConsumptionExpense(e) && !isRefundedChildSpend(e) && monthKey(e.purchasedAt) === key;
       }).reduce(function (s, e) { return s + e.amount; }, 0);
       return '<div class="person-report-row">' + avatar(m.id, 'avatar--sm') +
         '<div class="person-text"><p class="person-name">' + esc(m.name || 'Thành viên') + '</p>' +
@@ -3518,6 +5092,25 @@ import * as api from './api.js?v=20261127a';
       '<div class="loan-summary-row"><span>Cho vay còn thu</span><b class="is-income">' + money(totals.receivable) + '</b></div>' +
       '<div class="loan-summary-row"><span>Đi vay còn trả</span><b class="is-expense">' + money(totals.payable) + '</b></div>' +
       (totals.overdue ? '<div class="loan-summary-row"><span>Quá hạn</span><b class="is-expense">' + totals.overdue + ' khoản</b></div>' : '') +
+      '</div></div>';
+  }
+
+  function assetReportCard() {
+    if (!state.data.assets.length) return '';
+    var m = assetMetrics();
+    var key = state.reportMonth;
+    var trades = state.data.assetTrades.filter(function (t) {
+      return t.status === 'done' && monthKey(t.date) === key;
+    });
+    var bought = trades.filter(function (t) { return t.kind === 'buy' && t.source === 'fund'; }).reduce(function (s, t) { return s + (Number(t.quantity) || 0) * (Number(t.price) || 0) + (Number(t.fee) || 0); }, 0);
+    var sold = trades.filter(function (t) { return t.kind === 'sell' && t.source === 'fund'; }).reduce(function (s, t) { return s + (Number(t.quantity) || 0) * (Number(t.price) || 0) - (Number(t.fee) || 0); }, 0);
+    return '<div class="section"><div class="section-head"><h2 class="section-title">Tài sản &amp; đầu tư</h2>' +
+      '<button class="section-link" type="button" data-act="nav" data-view="assets">Mở tài sản</button></div>' +
+      '<div class="card card-pad asset-report-card">' +
+      '<div class="report-card-head"><span>Tài sản ròng hiện tại</span><b data-asset-amount data-value="' + m.netWorth + '" data-format="signed">' + assetValueHtml(m.netWorth, 'signed') + '</b></div>' +
+      '<div class="report-compare-row"><span>Giá trị tài sản</span><b data-asset-amount data-value="' + m.totalValue + '">' + assetValueHtml(m.totalValue) + '</b><em class="' + (m.unrealized >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + m.unrealized + '" data-format="signed">' + assetSignedText(m.unrealized) + '</em><em> chưa thực hiện</em></div>' +
+      '<div class="report-compare-row"><span>Lãi đã thực hiện</span><b data-asset-amount data-value="' + m.realized + '" data-format="signed">' + assetValueHtml(m.realized, 'signed') + '</b><em>từ bán tài sản</em></div>' +
+      '<div class="report-compare-row"><span>Mua / bán trong tháng</span><b><span data-asset-amount data-value="' + (-bought) + '" data-format="signed">' + assetValueHtml(-bought, 'signed') + '</span> / <span data-asset-amount data-value="' + sold + '">' + assetValueHtml(sold) + '</span></b><em class="' + (sold - bought >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + (sold - bought) + '" data-format="signed">' + assetValueHtml(sold - bought, 'signed') + '</em><em> dòng tiền</em></div>' +
       '</div></div>';
   }
 
@@ -3598,6 +5191,8 @@ import * as api from './api.js?v=20261127a';
     html += trendCard(key);
     html += perPersonCard(key);
     html += loanReportCard();
+    html += assetReportCard();
+    html += childReportCard();
     return html;
   }
 
@@ -3721,6 +5316,58 @@ import * as api from './api.js?v=20261127a';
     downloadCsv('so-chi-tieu-vay-no-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
     closeDialog($('#exportSheet'));
     toast('Đã tải file vay nợ');
+  }
+
+  function exportAssets() {
+    var header = ['Tên', 'Loại', 'Mã', 'Người đứng tên', 'Đơn vị', 'Số lượng', 'Giá hiện tại',
+      'Giá trị hiện tại', 'Vốn còn lại', 'Lãi chưa thực hiện', 'Lãi đã thực hiện', 'Nơi giữ', 'Trạng thái'];
+    var rows = state.data.assets.map(function (a) {
+      return [a.name, assetTypeMeta(a.type).label, a.symbol || '', a.owner || '', a.unit, a.quantity,
+        a.price, assetValue(a), a.cost, assetUnrealized(a), a.realized || 0, a.place || '',
+        a.quantity > 0 ? 'Đang giữ' : 'Đã đóng'];
+    });
+    downloadCsv('so-chi-tieu-tai-san-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
+    closeDialog($('#exportSheet'));
+    toast('Đã tải file tài sản');
+  }
+
+  function exportAssetTrades() {
+    var header = ['Tài sản', 'Loại giao dịch', 'Số lượng', 'Đơn giá', 'Phí', 'Ngày', 'Nguồn tiền',
+      'Người thực hiện', 'Trạng thái', 'Lãi/lỗ đã thực hiện', 'Ghi chú'];
+    var rows = state.data.assetTrades.map(function (t) {
+      var asset = findAsset(t.assetId);
+      return [asset ? asset.name : '', assetTradeLabel(t.kind), t.quantity, t.price, t.fee || 0, t.date,
+        t.source === 'fund' ? 'Quỹ chung' : 'Ngoài sổ', nameOf(t.createdBy), (ASSET_TRADE_LABELS[t.status] || {}).label || t.status,
+        t.realized || 0, t.note || ''];
+    });
+    downloadCsv('so-chi-tieu-giao-dich-tai-san-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
+    closeDialog($('#exportSheet'));
+    toast('Đã tải file giao dịch tài sản');
+  }
+
+  function exportAllowances() {
+    var header = ['Con', 'Khoản hạn mức', 'Số tiền', 'Đã dùng', 'Còn lại', 'Hạn sử dụng', 'Trạng thái'];
+    var today = new Date().setHours(0, 0, 0, 0);
+    var rows = state.data.allowances.map(function (a) {
+      var child = findChild(a.childId);
+      var expired = a.expiresAt && toDate(a.expiresAt) && toDate(a.expiresAt).getTime() < today;
+      return [child ? child.name : '', a.label, a.amount, a.used, Math.max(0, a.amount - a.used),
+        a.expiresAt || 'Không thời hạn', expired ? 'Hết hạn' : 'Đang hiệu lực'];
+    });
+    downloadCsv('so-chi-tieu-han-muc-con-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
+    closeDialog($('#exportSheet'));
+    toast('Đã tải file hạn mức');
+  }
+
+  function exportContributions() {
+    var header = ['Con', 'Số tiền', 'Ngày', 'Ghi chú', 'Trạng thái'];
+    var rows = state.data.contributions.map(function (c) {
+      var child = findChild(c.childId);
+      return [child ? child.name : '', c.amount, c.date, c.note || '', c.status === 'received' ? 'Đã nhận' : 'Chờ xác nhận'];
+    });
+    downloadCsv('so-chi-tieu-dong-gop-con-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
+    closeDialog($('#exportSheet'));
+    toast('Đã tải file đóng góp');
   }
 
   function openExportSheet() {
@@ -3908,19 +5555,45 @@ import * as api from './api.js?v=20261127a';
     var contentEl = $('#content');
     if (contentEl) {
       contentEl.addEventListener('input', function (ev) {
-        if (!ev.target || ev.target.id !== 'searchInput') return;
-        if (state.view !== 'income' && state.view !== 'expenses') return;
-        state.filters[state.view].q = ev.target.value;
+        if (!ev.target) return;
+        var isAssetSearch = ev.target.id === 'assetSearchInput';
+        if (!isAssetSearch && ev.target.id !== 'searchInput') return;
+        if (isAssetSearch) {
+          state.assetSearch = ev.target.value;
+        } else {
+          if (state.view !== 'income' && state.view !== 'expenses') return;
+          state.filters[state.view].q = ev.target.value;
+        }
         var pos = ev.target.selectionStart || 0;
+        var targetId = isAssetSearch ? 'assetSearchInput' : 'searchInput';
         if (state.searchTimer) clearTimeout(state.searchTimer);
         state.searchTimer = setTimeout(function () {
           render();
-          var input = $('#searchInput');
+          var input = $('#' + targetId);
           if (input) {
             input.focus({ preventScroll: true });
             try { input.setSelectionRange(pos, pos); } catch (err) { /* ignore */ }
           }
         }, 180);
+      });
+    }
+
+    var featureMoneyIds = ['fAssetPrice', 'fAssetFee', 'fTradePrice', 'fTradeFee', 'fAllowAmount', 'fChildAmount', 'fContribAmount', 'fPrice'];
+    document.addEventListener('input', function (ev) {
+      if (!ev.target || featureMoneyIds.indexOf(ev.target.id) === -1) return;
+      var digits = ev.target.value.replace(/[^\d]/g, '');
+      ev.target.value = digits ? Number(digits).toLocaleString('de-DE') : '';
+    });
+    document.addEventListener('change', function (ev) {
+      if (ev.target && ev.target.id === 'fAllowExpiry') {
+        var wrap = document.getElementById('fAllowCustomWrap');
+        if (wrap) wrap.hidden = ev.target.value !== 'custom';
+      }
+    });
+    var featureSheet = $('#featureSheet');
+    if (featureSheet) {
+      featureSheet.addEventListener('close', function () {
+        state.featureType = null;
       });
     }
 
@@ -3934,6 +5607,8 @@ import * as api from './api.js?v=20261127a';
 
       var trigger = ev.target.closest('[data-act]');
       if (!trigger) {
+        var assetEl = ev.target.closest('[data-open-asset]');
+        if (assetEl) { openAssetDetail(assetEl.getAttribute('data-open-asset')); return; }
         var card = ev.target.closest('.req-card[data-open]');
         if (card && !ev.target.closest('button, a, input, textarea')) openDetail(card.getAttribute('data-open'));
         var loanCardEl = ev.target.closest('.loan-card[data-open-loan]');
@@ -3946,7 +5621,10 @@ import * as api from './api.js?v=20261127a';
       var interestId = trigger.getAttribute('data-interest-id');
 
       switch (act) {
-        case 'nav': go(trigger.getAttribute('data-view')); break;
+        case 'nav':
+          if ($('#moreSheet') && $('#moreSheet').open) closeDialog($('#moreSheet'));
+          go(trigger.getAttribute('data-view'));
+          break;
         case 'report-prev':
           state.reportMonth = shiftMonth(state.reportMonth, -1);
           render();
@@ -3967,6 +5645,10 @@ import * as api from './api.js?v=20261127a';
         case 'export-income': exportIncomes(); break;
         case 'export-expense': exportExpenses(); break;
         case 'export-loans': exportLoans(); break;
+        case 'export-assets': exportAssets(); break;
+        case 'export-asset-trades': exportAssetTrades(); break;
+        case 'export-allowances': exportAllowances(); break;
+        case 'export-contributions': exportContributions(); break;
         case 'open-income': openIncomeForm(); break;
         case 'open-expense': openExpenseForm(); break;
         case 'income-menu': openIncomeMenu(id); break;
@@ -4107,6 +5789,292 @@ import * as api from './api.js?v=20261127a';
           resetState();
           showLogin();
           toast('Đã đăng xuất');
+          break;
+        case 'toggle-assets': setAssetsVisible(!state.assetsVisible); break;
+        case 'open-more': openMoreSheet(); break;
+        case 'open-asset': openAssetForm(); break;
+        case 'asset-edit': openAssetEditForm(id); break;
+        case 'save-asset-edit': saveAssetEditFromForm(trigger); break;
+        case 'asset-delete': askDeleteAsset(id); break;
+        case 'confirm-delete-asset': confirmDeleteAsset(trigger); break;
+        case 'undo-asset-trade': undoAssetTrade(id, trigger); break;
+        case 'open-asset-price-picker': openAssetPricePicker(); break;
+        case 'asset-filter':
+          state.assetFilter = trigger.getAttribute('data-filter') || 'all';
+          render();
+          break;
+        case 'asset-price':
+          state.featureId = id;
+          openAssetPriceForm(id);
+          break;
+        case 'asset-adjust': openAssetAdjustForm(id); break;
+        case 'asset-trade-edit':
+          var editTrade = findAssetTrade(id);
+          if (editTrade) openAssetTradeForm(editTrade.assetId, editTrade.kind, editTrade);
+          break;
+        case 'asset-trade':
+          state.featureId = id;
+          openAssetTradeForm(id, trigger.getAttribute('data-kind') || 'buy');
+          break;
+        case 'save-asset': saveAssetFromForm(trigger); break;
+        case 'save-asset-price': saveAssetPriceFromForm(trigger); break;
+        case 'save-asset-adjust': saveAssetAdjustFromForm(trigger); break;
+        case 'save-asset-trade': saveAssetTradeFromForm(trigger); break;
+        case 'ack-asset-urgent':
+          var urgentTrade = findAssetTrade(id);
+          var keepUrgentDetail = state.featureType === 'asset-detail';
+          runBusy(trigger, 'Đang xác nhận…', async function () {
+            try {
+              await api.ackAssetUrgent(id, true);
+              await refreshData(true);
+              if (keepUrgentDetail && urgentTrade) openAssetDetail(urgentTrade.assetId);
+              toast('Đã xác nhận giao dịch gấp');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'ack-asset-urgent-no':
+          var rejectedUrgentTrade = findAssetTrade(id);
+          var keepRejectedUrgentDetail = state.featureType === 'asset-detail';
+          runBusy(trigger, 'Đang phản đối…', async function () {
+            try {
+              await api.ackAssetUrgent(id, false);
+              await refreshData(true);
+              if (keepRejectedUrgentDetail && rejectedUrgentTrade) openAssetDetail(rejectedUrgentTrade.assetId);
+              toast('Đã phản đối giao dịch gấp');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'approve-asset-trade':
+          var tradeToApprove = findAssetTrade(id);
+          var keepAssetDetail = state.featureType === 'asset-detail';
+          runBusy(trigger, 'Đang duyệt…', async function () {
+            try {
+              await api.approveAssetTrade(id);
+              await refreshData(true);
+              if (keepAssetDetail && tradeToApprove) openAssetDetail(tradeToApprove.assetId);
+              toast('Đã duyệt giao dịch tài sản');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'complete-asset-trade':
+          var tradeToComplete = findAssetTrade(id);
+          var keepAssetDetail2 = state.featureType === 'asset-detail';
+          runBusy(trigger, 'Đang xác nhận…', async function () {
+            try {
+              await api.completeAssetTrade(id);
+              await refreshData(true);
+              if (keepAssetDetail2 && tradeToComplete) openAssetDetail(tradeToComplete.assetId);
+              toast(tradeToComplete && tradeToComplete.kind === 'sell' ? 'Đã xác nhận bán' : 'Đã xác nhận mua');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'cancel-asset-trade':
+          var tradeToCancel = findAssetTrade(id);
+          var keepAssetDetailCancel = state.featureType === 'asset-detail';
+          runBusy(trigger, 'Đang huỷ…', async function () {
+            try {
+              await api.cancelAssetTrade(id, '');
+              await refreshData(true);
+              if (keepAssetDetailCancel && tradeToCancel) openAssetDetail(tradeToCancel.assetId);
+              toast('Đã huỷ giao dịch tài sản');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'reject-asset-trade':
+          runBusy(trigger, 'Đang từ chối…', async function () {
+            try {
+              await api.rejectAssetTrade(id, '');
+              await refreshData(true);
+              closeFeatureSheet();
+              toast('Đã từ chối giao dịch');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'urgent-child':
+          var urgentChildRow = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
+          var keepUrgentChild = state.featureType === 'child-detail';
+          runBusy(trigger, 'Đang duyệt gấp…', async function () {
+            try {
+              await api.urgentChildRequest(id);
+              await refreshData(true);
+              if (keepUrgentChild && urgentChildRow) openChildDetail(urgentChildRow.childId);
+              toast('Đã duyệt gấp yêu cầu của con');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'ack-child-urgent-yes':
+          var ackYesRow = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
+          var keepAckYes = state.featureType === 'child-detail';
+          runBusy(trigger, 'Đang xác nhận…', async function () {
+            try {
+              await api.ackChildUrgent(id, true);
+              await refreshData(true);
+              if (keepAckYes && ackYesRow) openChildDetail(ackYesRow.childId);
+              toast('Đã xác nhận duyệt gấp');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'ack-child-urgent-no':
+          var ackNoRow = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
+          var keepAckNo = state.featureType === 'child-detail';
+          runBusy(trigger, 'Đang phản đối…', async function () {
+            try {
+              await api.ackChildUrgent(id, false, 'Phản đối duyệt gấp');
+              await refreshData(true);
+              if (keepAckNo && ackNoRow) openChildDetail(ackNoRow.childId);
+              toast('Đã phản đối duyệt gấp');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'child-password': openChildPasswordForm(state.featureChildId); break;
+        case 'child-self-password':
+          closeDialog($('#accountSheet'));
+          openChildSelfPasswordForm();
+          break;
+        case 'save-child-self-password': saveChildSelfPasswordFromForm(trigger); break;
+        case 'save-child-password': saveChildPasswordFromForm(trigger); break;
+        case 'child-toggle': toggleChildActiveFromButton(trigger); break;
+        case 'open-child': openChildDetail(id); break;
+        case 'preview-child': previewChild(id); break;
+        case 'exit-child-preview': exitChildPreview(); break;
+        case 'open-child-account': openChildAccountForm(); break;
+        case 'save-child-account': saveChildAccountFromForm(trigger); break;
+        case 'open-allowance':
+          state.featureChildId = trigger.getAttribute('data-child') || state.featureChildId;
+          openAllowanceForm(state.featureChildId);
+          break;
+        case 'save-allowance': saveAllowanceFromForm(trigger); break;
+        case 'open-child-request': openChildRequestForm(); break;
+        case 'open-parent-child-request': openChildRequestForm(null, true); break;
+        case 'save-child-request': saveChildRequestFromForm(trigger); break;
+        case 'open-contribution': openContributionForm(); break;
+        case 'save-contribution': saveContributionFromForm(trigger); break;
+        case 'approve-child':
+          var childReqApprove = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
+          var keepChildDetail = state.featureType === 'child-detail';
+          runBusy(trigger, 'Đang duyệt…', async function () {
+            try {
+              await api.approveChildRequest(id);
+              await refreshData(true);
+              if (keepChildDetail && childReqApprove) openChildDetail(childReqApprove.childId);
+              toast('Đã duyệt yêu cầu của con');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'complete-child':
+          var childReqBuy = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
+          var keepChildDetail2 = state.featureType === 'child-detail';
+          runBusy(trigger, 'Đang xác nhận…', async function () {
+            try {
+              await api.completeChildRequest(id);
+              await refreshData(true);
+              if (keepChildDetail2 && childReqBuy) openChildDetail(childReqBuy.childId);
+              toast('Đã xác nhận mua cho con');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'reject-child':
+          var childReqReject = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
+          var keepChildDetail3 = state.featureType === 'child-detail';
+          runBusy(trigger, 'Đang từ chối…', async function () {
+            try {
+              await api.rejectChildRequest(id, '');
+              await refreshData(true);
+              if (keepChildDetail3 && childReqReject) openChildDetail(childReqReject.childId);
+              toast('Đã từ chối yêu cầu');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'cancel-child':
+          runBusy(trigger, 'Đang huỷ…', async function () {
+            try {
+              await api.cancelChildRequest(id, '');
+              await refreshData(true);
+              toast('Đã huỷ yêu cầu');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'refund-child':
+          var childReqRefund = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
+          var keepChildDetail4 = state.featureType === 'child-detail';
+          runBusy(trigger, 'Đang gửi…', async function () {
+            try {
+              await api.requestChildRefund(id);
+              await refreshData(true);
+              if (keepChildDetail4 && childReqRefund) openChildDetail(childReqRefund.childId);
+              toast('Đã tạo yêu cầu hoàn tiền');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'confirm-refund':
+          var childReqRefund2 = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
+          var keepChildDetail5 = state.featureType === 'child-detail';
+          runBusy(trigger, 'Đang xác nhận…', async function () {
+            try {
+              await api.confirmChildRefund(id);
+              await refreshData(true);
+              if (keepChildDetail5 && childReqRefund2) openChildDetail(childReqRefund2.childId);
+              toast('Đã xác nhận hoàn tiền');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'confirm-contribution':
+          var keepChildDetail6 = state.featureType === 'child-detail';
+          var contributionChildId = state.featureChildId;
+          runBusy(trigger, 'Đang xác nhận…', async function () {
+            try {
+              await api.confirmContribution(id);
+              await refreshData(true);
+              if (keepChildDetail6 && contributionChildId) openChildDetail(contributionChildId);
+              toast('Đã xác nhận đóng góp');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'refresh-market':
+          runBusy(trigger, 'Đang làm mới…', async function () {
+            try {
+              var marketRes = await api.refreshMarket();
+              state.data.market = marketRes.market;
+              render();
+              toast('Đã cập nhật dữ liệu thị trường');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'simulate-market-stale':
+          runBusy(trigger, 'Đang tải…', async function () {
+            try {
+              var staleRes = await api.refreshMarket({ stale: true });
+              state.data.market = staleRes.market;
+              render();
+              toast('Đang hiển thị dữ liệu cũ để kiểm tra');
+            } catch (err) { fail(err); }
+          });
+          break;
+        case 'market-tab':
+          state.marketTab = trigger.getAttribute('data-tab') || 'gold';
+          render();
+          break;
+        case 'market-term':
+          state.marketTerm = trigger.getAttribute('data-term') || '12';
+          render();
+          break;
+        case 'open-watchlist': openWatchlistForm(); break;
+        case 'save-watch': saveWatchFromForm(trigger); break;
+        case 'remove-watch': removeWatchFromButton(trigger); break;
+        case 'use-market-price':
+          var marketPrice = Number(trigger.getAttribute('data-price')) || 0;
+          var marketAssetId = trigger.getAttribute('data-asset');
+          var marketAssetType = trigger.getAttribute('data-type');
+          if (marketAssetId) {
+            state.featureId = marketAssetId;
+            openAssetPriceForm(marketAssetId, marketPrice);
+          } else if (marketAssetType) {
+            openMarketPricePicker(marketAssetType, marketPrice);
+          }
+          break;
+        case 'asset-price-preset':
+          state.featureId = id;
+          openAssetPriceForm(id, Number(trigger.getAttribute('data-price')) || 0);
           break;
         case 'forgot': openForgotSheet(); break;
         default: break;

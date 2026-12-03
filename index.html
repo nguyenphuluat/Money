@@ -8,15 +8,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Sổ Chi Tiêu">
-  <title>Sổ Chi Tiêu Gia Đình</title>
+  <title>Sổ Chi Tiêu Gia Đình — Bản thiết kế</title>
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <link rel="manifest" href="manifest.json">
   <meta name="mobile-web-app-capable" content="yes">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/app.min.css?v=20261127b">
+  <link rel="stylesheet" href="assets/app.min.css?v=20261204h">
 </head>
 <body>
 
@@ -43,7 +40,7 @@
           <input class="input" id="loginPass" type="password" placeholder="••••••" autocomplete="current-password">
         </div>
         <div class="form-alert" id="loginAlert" role="alert" hidden>
-          <svg class="od-icon" style="--od-icon-size:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4 3.2 20h17.6L12 4Z"/><path d="M12 10.2v4"/><path d="M12 17.3v.1"/></svg>
+          <svg class="od-icon" style="--od-icon-size:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4 3.2 20h17.6L12 4Z"/><path d="M12 10.4v4.6"/><path d="M12 17.9v.1"/></svg>
           <span>Email hoặc mật khẩu không đúng.</span>
         </div>
         <button class="btn btn--primary btn--block" id="loginBtn" type="submit">Đăng nhập</button>
@@ -449,8 +446,24 @@
         <span>Chi tiêu</span>
       </button>
       <button class="menu-row" type="button" data-act="export-loans">
-        <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 7A2.5 2.5 0 0 1 6 4.5h13.5v15H6A2.5 2.5 0 0 1 3.5 17z"/><path d="M20 10h-5.5a2 2 0 0 0 0 4H20"/></svg>
+        <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.6 9.2h12.4"/><path d="m13.6 5.8 3.4 3.4-3.4 3.4"/><path d="M19.4 14.8H7"/><path d="m10.4 11.4-3.4 3.4 3.4 3.4"/></svg>
         <span>Vay nợ</span>
+      </button>
+      <button class="menu-row" type="button" data-act="export-assets">
+        <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 8.2 12 4l8 4.2v7.6L12 20l-8-4.2z"/><path d="M4 8.2 12 13l8-4.8"/><path d="M12 13v7"/></svg>
+        <span>Tài sản</span>
+      </button>
+      <button class="menu-row" type="button" data-act="export-asset-trades">
+        <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8.4 5.4v13.2"/><rect x="6.4" y="8.6" width="4" height="6.4" rx="1"/><path d="M16.2 8.4v11"/><rect x="14.2" y="11.2" width="4" height="5.6" rx="1"/></svg>
+        <span>Giao dịch tài sản</span>
+      </button>
+      <button class="menu-row" type="button" data-act="export-allowances">
+        <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="7.9" cy="7.8" r="2.4"/><path d="M4 19.4c.5-2.9 2-4.6 3.9-4.6s3.4 1.7 3.9 4.6"/><circle cx="17.3" cy="13.6" r="1.6"/><path d="M14.6 19.4c.4-1.9 1.4-3 2.7-3s2.3 1.1 2.7 3"/></svg>
+        <span>Hạn mức của con</span>
+      </button>
+      <button class="menu-row" type="button" data-act="export-contributions">
+        <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 10h16v10H4z"/><path d="M3 6.5h18V10H3z"/><path d="M12 6.5V20"/></svg>
+        <span>Đóng góp của con</span>
       </button>
     </div>
   </dialog>
@@ -461,7 +474,7 @@
     <div class="sheet-head">
       <div>
         <h2 id="accountTitle">Tài khoản</h2>
-        <p class="sheet-sub">Hai người ngang quyền trong sổ này.</p>
+        <p class="sheet-sub" id="accountSub">Hai người ngang quyền trong sổ này.</p>
       </div>
       <button class="btn-icon" type="button" data-close aria-label="Đóng">
         <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -550,7 +563,7 @@
             <p class="forgot-done-title">Đã gửi liên kết</p>
             <p class="forgot-done-text" id="forgotDoneText"></p>
             <p class="forgot-done-foot">Liên kết hết hạn sau 15 phút. Kiểm tra cả thư rác nếu chưa thấy email. Nếu không phải bạn yêu cầu, hãy bỏ qua email này.</p>
-            <a class="btn btn--secondary btn--sm forgot-reset-link" id="forgotResetLink" href="reset-password.html" hidden>Mở trang đặt lại</a>
+            <a class="btn btn--secondary btn--sm forgot-reset-link" id="forgotResetLink" href="reset-password.html?token=demo" hidden>Mở trang đặt lại (demo)</a>
           </div>
         </div>
       </div>
@@ -559,6 +572,37 @@
         <button class="btn btn--primary" type="submit" id="forgotSubmit">Gửi liên kết</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- ===== Feature sheet dùng chung ===== -->
+  <dialog class="sheet sheet--feature" id="featureSheet" aria-labelledby="featureTitle">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <h2 id="featureTitle">Chi tiết</h2>
+        <p class="sheet-sub" id="featureSub"></p>
+      </div>
+      <button class="btn-icon" type="button" data-close aria-label="Đóng">
+        <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="featureBody"></div>
+    <div class="sheet-foot" id="featureFoot"></div>
+  </dialog>
+
+  <!-- ===== Thêm trên mobile ===== -->
+  <dialog class="sheet" id="moreSheet" aria-labelledby="moreTitle">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <h2 id="moreTitle">Thêm</h2>
+        <p class="sheet-sub">Các phần còn lại của sổ gia đình.</p>
+      </div>
+      <button class="btn-icon" type="button" data-close aria-label="Đóng">
+        <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="moreBody"></div>
   </dialog>
 
   <!-- ===== Hộp thoại xác nhận ===== -->
@@ -591,13 +635,6 @@
   <noscript>
     <p style="padding:24px;font-family:sans-serif">Trang này cần JavaScript để chạy prototype. Hãy mở bằng trình duyệt có bật JavaScript.</p>
   </noscript>
-  <script>
-    if ('serviceWorker' in navigator && location.protocol === 'https:') {
-      window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js').catch(function () { /* ignore */ });
-      });
-    }
-  </script>
-  <script type="module" src="assets/app.min.js?v=20261127b"></script>
+<script type="module" src="assets/app.min.js?v=20261204h"></script>
 </body>
 </html>

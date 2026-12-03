@@ -21,12 +21,36 @@
 var TABS = {
   members: ['id', 'login', 'name', 'role', 'password', 'order'],
   incomes: ['id', 'amount', 'date', 'member', 'note', 'createdBy', 'createdAt',
-            'category', 'loanId'],
+            'category', 'loanId', 'assetId', 'childId', 'childRequestId'],
   expenses: ['id', 'title', 'amount', 'category', 'reason', 'requester', 'created',
              'status', 'agreed', 'approvedAt', 'purchasedAt', 'rejectedBy', 'rejectedAt',
              'cancelledBy', 'cancelledAt', 'cancelReason', 'rejectNote',
              'urgent', 'urgentAt', 'urgentBy', 'urgentAck', 'urgentAckAt', 'urgentAckNote',
-             'loanId'],
+             'loanId', 'assetId', 'childId', 'childRequestId'],
+  assets: ['id', 'name', 'type', 'symbol', 'owner', 'unit', 'place', 'note',
+           'quantity', 'cost', 'price', 'priceDate', 'status', 'realized', 'priceHistory',
+           'createdAt', 'createdBy'],
+  assetTrades: ['id', 'assetId', 'kind', 'quantity', 'price', 'fee', 'date', 'source',
+                'person', 'note', 'status', 'agreed', 'urgent', 'urgentBy', 'urgentAt',
+                'urgentAck', 'urgentAckBy', 'urgentAckAt', 'urgentAckNote',
+                'createdBy', 'createdAt', 'approvedAt', 'completedAt', 'cashId',
+                'undoOf', 'undone', 'undoneAt', 'undoTradeId',
+                'qtyDelta', 'costDelta', 'realizedDelta', 'realized',
+                'rejectedBy', 'rejectedAt', 'rejectNote', 'updatedAt'],
+  children: ['id', 'name', 'role', 'email', 'username', 'password', 'active',
+             'parentId', 'createdAt'],
+  allowances: ['id', 'childId', 'label', 'amount', 'used', 'expiresAt', 'period',
+               'seriesId', 'generatedFrom', 'createdAt', 'createdBy'],
+  childRequests: ['id', 'childId', 'title', 'amount', 'category', 'reason', 'date',
+                  'status', 'agreed', 'urgent', 'urgentBy', 'urgentAt', 'urgentAck',
+                  'urgentAckAt', 'urgentAckNote', 'createdBy', 'createdAt',
+                  'approvedAt', 'purchasedAt', 'purchasedBy', 'rejectedBy', 'rejectedAt',
+                  'rejectNote', 'cancelledBy', 'cancelledAt', 'cancelReason',
+                  'overLimit', 'allocations', 'deductions',
+                  'refundRequestedAt', 'refundAgreed', 'refundedAt'],
+  contributions: ['id', 'childId', 'amount', 'date', 'note', 'status', 'agreed',
+                  'createdAt', 'receivedAt', 'receivedBy'],
+  appState: ['id', 'key', 'value'],
   loans: ['id', 'type', 'person', 'amount', 'date', 'dueDate', 'note',
           'createdBy', 'createdAt', 'updatedAt', 'cashId'],
   loanPayments: ['id', 'loanId', 'amount', 'date', 'note',
@@ -111,7 +135,48 @@ var WRITE_ACTIONS = {
   saveLoanInterest: 1,
   deleteLoanInterest: 1,
   saveBudgets: 1,
-  saveMember: 1
+  saveMember: 1,
+  saveAsset: 1,
+  deleteAsset: 1,
+  requestAssetUndo: 1,
+  adjustAssetQuantity: 1,
+  updateAssetPrice: 1,
+  saveAssetTrade: 1,
+  updateAssetTrade: 1,
+  approveAssetTrade: 1,
+  completeAssetTrade: 1,
+  ackAssetUrgent: 1,
+  rejectAssetTrade: 1,
+  cancelAssetTrade: 1,
+  saveAllowance: 1,
+  addChildRequest: 1,
+  approveChildRequest: 1,
+  urgentChildRequest: 1,
+  ackChildUrgent: 1,
+  completeChildRequest: 1,
+  rejectChildRequest: 1,
+  cancelChildRequest: 1,
+  requestChildRefund: 1,
+  confirmChildRefund: 1,
+  addContribution: 1,
+  confirmContribution: 1,
+  refreshMarket: 1,
+  saveWatchlistItem: 1,
+  deleteWatchlistItem: 1,
+  saveChild: 1,
+  setChildActive: 1,
+  changeChildPassword: 1,
+  setChildPassword: 1
+};
+
+var CHILD_ACTIONS = {
+  list: 1,
+  addChildRequest: 1,
+  addContribution: 1,
+  completeChildRequest: 1,
+  requestChildRefund: 1,
+  cancelChildRequest: 1,
+  changeChildPassword: 1
 };
 
 function handle(body) {
@@ -143,8 +208,15 @@ function handle(body) {
   }
 
   ensureSchema();
+  nfResetCache();
 
   var me = requireAuth(body.token);
+
+  if (me.child && CHILD_ACTIONS[action] !== 1) {
+    var childErr = new Error('Tài khoản con không có quyền xem hoặc sửa dữ liệu của gia đình.');
+    childErr.code = 'auth';
+    throw childErr;
+  }
 
   if (WRITE_ACTIONS[action] === 1) {
     return withLock(function () {
@@ -182,6 +254,38 @@ function dispatch(action, me, body) {
     case 'deleteLoanInterest': return doDeleteLoanInterest(me, body);
     case 'saveBudgets': return doSaveBudgets(me, body);
     case 'saveMember': return doSaveMember(me, body);
+    case 'loadChild': return nfLoadChild(me, body);
+    case 'saveAsset': return nfSaveAsset(me, body);
+    case 'deleteAsset': return nfDeleteAsset(me, body);
+    case 'requestAssetUndo': return nfRequestAssetUndo(me, body);
+    case 'adjustAssetQuantity': return nfAdjustAssetQuantity(me, body);
+    case 'updateAssetPrice': return nfUpdateAssetPrice(me, body);
+    case 'saveAssetTrade': return nfSaveAssetTrade(me, body);
+    case 'updateAssetTrade': return nfUpdateAssetTrade(me, body);
+    case 'approveAssetTrade': return nfApproveAssetTrade(me, body);
+    case 'completeAssetTrade': return nfCompleteAssetTrade(me, body);
+    case 'ackAssetUrgent': return nfAckAssetUrgent(me, body);
+    case 'rejectAssetTrade': return nfRejectAssetTrade(me, body);
+    case 'cancelAssetTrade': return nfCancelAssetTrade(me, body);
+    case 'saveAllowance': return nfSaveAllowance(me, body);
+    case 'addChildRequest': return nfAddChildRequest(me, body);
+    case 'approveChildRequest': return nfApproveChildRequest(me, body);
+    case 'urgentChildRequest': return nfUrgentChildRequest(me, body);
+    case 'ackChildUrgent': return nfAckChildUrgent(me, body);
+    case 'completeChildRequest': return nfCompleteChildRequest(me, body);
+    case 'rejectChildRequest': return nfRejectChildRequest(me, body);
+    case 'cancelChildRequest': return nfCancelChildRequest(me, body);
+    case 'requestChildRefund': return nfRequestChildRefund(me, body);
+    case 'confirmChildRefund': return nfConfirmChildRefund(me, body);
+    case 'addContribution': return nfAddContribution(me, body);
+    case 'confirmContribution': return nfConfirmContribution(me, body);
+    case 'refreshMarket': return nfRefreshMarket(me, body);
+    case 'saveWatchlistItem': return nfSaveWatchlistItem(me, body);
+    case 'deleteWatchlistItem': return nfDeleteWatchlistItem(me, body);
+    case 'saveChild': return nfSaveChild(me, body);
+    case 'setChildActive': return nfSetChildActive(me, body);
+    case 'changeChildPassword': return nfChangeChildPassword(me, body);
+    case 'setChildPassword': return nfSetChildPassword(me, body);
     default: return { ok: false, error: 'Hành động không hợp lệ: ' + action };
   }
 }
@@ -202,6 +306,24 @@ function doLogin(loginValue, password) {
   var rows = readRows(sheet('members'));
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i].login || '').trim().toLowerCase() === login) { row = rows[i]; break; }
+  }
+
+  if (!row) {
+    var child = nfFindChildByLogin(login);
+    if (child) {
+      if (child.active === false) throw new Error('Tài khoản con đã bị khoá.');
+      if (!verifyPassword(child.password, pass)) {
+        cache.put(failKey, String(fails + 1), 600);
+        throw new Error('Sai tên đăng nhập hoặc mật khẩu.');
+      }
+      cache.remove(failKey);
+      var kid = nfPublicChild(child);
+      return {
+        ok: true,
+        token: signToken({ id: kid.id, kind: 'child', ver: passVersion(child.password), exp: Date.now() + TOKEN_DAYS * 86400000 }),
+        member: kid
+      };
+    }
   }
 
   if (!row || !verifyPassword(row.password, pass)) {
@@ -306,6 +428,27 @@ function requireAuth(token) {
     var err = new Error('Phiên đăng nhập đã hết hạn. Đăng nhập lại.');
     err.code = 'auth';
     throw err;
+  }
+  if (payload.kind === 'child') {
+    var kid = nfChildById(payload.id);
+    if (!kid) {
+      var kidErr = new Error('Tài khoản con không còn tồn tại.');
+      kidErr.code = 'auth';
+      throw kidErr;
+    }
+    if (!payload.ver || payload.ver !== passVersion(kid.password)) {
+      var kidErr2 = new Error('Mật khẩu đã thay đổi. Đăng nhập lại.');
+      kidErr2.code = 'auth';
+      throw kidErr2;
+    }
+    if (kid.active === false) {
+      var kidErr3 = new Error('Tài khoản con đã bị khoá.');
+      kidErr3.code = 'auth';
+      throw kidErr3;
+    }
+    var publicKid = nfPublicChild(kid);
+    publicKid.child = true;
+    return publicKid;
   }
   var row = memberById(payload.id);
   if (!row) {
@@ -689,6 +832,7 @@ function escapeHtml(value) {
 /* ============================ LIST ============================ */
 
 function doList(me) {
+  if (me.child) return nfChildPayload(me.id);
   var interestRows = readRows(sheet('loanInterests'));
   var interestsByLoan = {};
   interestRows.forEach(function (r) {
@@ -697,7 +841,7 @@ function doList(me) {
     interestsByLoan[entry.loanId].push(entry);
   });
 
-  return {
+  var out = {
     ok: true,
     v: getVersion(),
     me: me,
@@ -713,6 +857,9 @@ function doList(me) {
         note: str(r.note),
         category: str(r.category) || 'other_income',
         loanId: str(r.loanId),
+        assetId: str(r.assetId),
+        childId: str(r.childId),
+        childRequestId: str(r.childRequestId),
         createdBy: str(r.createdBy),
         createdAt: isoValue(r.createdAt)
       };
@@ -742,7 +889,10 @@ function doList(me) {
         urgentAck: str(r.urgentAck),
         urgentAckAt: isoValue(r.urgentAckAt),
         urgentAckNote: str(r.urgentAckNote),
-        loanId: str(r.loanId)
+        loanId: str(r.loanId),
+        assetId: str(r.assetId),
+        childId: str(r.childId),
+        childRequestId: str(r.childRequestId)
       };
     }),
     loans: readRows(sheet('loans')).map(function (r) {
@@ -759,8 +909,12 @@ function doList(me) {
         updatedAt: isoValue(r.updatedAt),
         updatedBy: str(r.updatedBy)
       };
-    })
+    }),
+    audit: []
   };
+  var extras = nfParentExtras();
+  Object.keys(extras).forEach(function (key) { out[key] = extras[key]; });
+  return out;
 }
 
 /* ========================== INCOMES =========================== */
@@ -1579,4 +1733,1123 @@ function doSaveMember(me, body) {
     role: safeText(str(body.role).trim()).slice(0, 20)
   });
   return { ok: true, member: publicMember(memberById(me.id)) };
+}
+
+
+/* =====================================================================
+ * TÍNH NĂNG MỚI: TÀI SẢN, CON & HẠN MỨC, THỊ TRƯỜNG
+ * ===================================================================== */
+
+var NF_CACHE = {};
+var NF_NUM = {
+  assets: ['quantity', 'cost', 'price', 'realized'],
+  assetTrades: ['quantity', 'price', 'fee', 'qtyDelta', 'costDelta', 'realizedDelta', 'realized'],
+  allowances: ['amount', 'used'],
+  childRequests: ['amount'],
+  contributions: ['amount']
+};
+var NF_BOOL = {
+  assetTrades: ['urgent', 'undone'],
+  children: ['active'],
+  childRequests: ['urgent', 'overLimit']
+};
+var NF_JSON = {
+  assets: ['priceHistory'],
+  assetTrades: ['agreed'],
+  childRequests: ['agreed', 'allocations', 'deductions', 'refundAgreed'],
+  contributions: ['agreed']
+};
+
+function nfError(message, code) {
+  var err = new Error(message);
+  if (code) err.code = code;
+  return err;
+}
+
+function nfUuid(prefix) {
+  return (prefix || 'nf') + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+}
+
+function nfNow() { return new Date().toISOString(); }
+
+function nfDay(value) {
+  if (!value) return dayValue(new Date());
+  var s = dayValue(value);
+  return validDay(s) ? s : dayValue(new Date());
+}
+
+function nfToday() { return dayValue(new Date()); }
+
+function nfRow(name, r) {
+  var obj = {};
+  (TABS[name] || []).forEach(function (h) {
+    var v = r[h];
+    if ((NF_NUM[name] || []).indexOf(h) !== -1) obj[h] = num(v);
+    else if ((NF_BOOL[name] || []).indexOf(h) !== -1) obj[h] = isOn(v);
+    else if ((NF_JSON[name] || []).indexOf(h) !== -1) {
+      if (v && typeof v === 'object') obj[h] = v;
+      else {
+        try { obj[h] = v ? JSON.parse(String(v)) : null; } catch (e) { obj[h] = null; }
+      }
+    } else obj[h] = str(v);
+  });
+  return obj;
+}
+
+function nfObj(name, o) {
+  var out = {};
+  (TABS[name] || []).forEach(function (h) {
+    var v = o[h];
+    if (v === undefined || v === null) v = '';
+    if ((NF_JSON[name] || []).indexOf(h) !== -1) v = v === '' ? '' : JSON.stringify(v);
+    else if ((NF_BOOL[name] || []).indexOf(h) !== -1) v = v ? 'TRUE' : 'FALSE';
+    out[h] = v;
+  });
+  return out;
+}
+
+function nfResetCache() { NF_CACHE = {}; }
+
+function nfAll(name) {
+  if (Object.prototype.hasOwnProperty.call(NF_CACHE, name)) return NF_CACHE[name];
+  var list = readRows(sheet(name)).map(function (r) { return nfRow(name, r); });
+  NF_CACHE[name] = list;
+  return list;
+}
+
+function nfFind(name, id) {
+  if (!id) return null;
+  var list = nfAll(name);
+  for (var i = 0; i < list.length; i++) if (str(list[i].id) === String(id)) return list[i];
+  return null;
+}
+
+function nfInsert(name, obj) {
+  appendObject(name, nfObj(name, obj));
+  if (NF_CACHE[name]) NF_CACHE[name].push(obj);
+  return obj;
+}
+
+function nfPatch(name, id, obj) {
+  updateById(name, id, nfObj(name, obj));
+  if (NF_CACHE[name]) {
+    for (var i = 0; i < NF_CACHE[name].length; i++) {
+      if (str(NF_CACHE[name][i].id) === String(id)) { NF_CACHE[name][i] = obj; break; }
+    }
+  }
+  return obj;
+}
+
+function nfRemove(name, id) {
+  deleteIfExists(name, id);
+  if (NF_CACHE[name]) NF_CACHE[name] = NF_CACHE[name].filter(function (r) { return str(r.id) !== String(id); });
+}
+
+function nfJson(key, fallback) {
+  var rows = readRows(sheet('appState'));
+  for (var i = 0; i < rows.length; i++) {
+    if (str(rows[i].key) === key) {
+      try { return JSON.parse(str(rows[i].value) || 'null') || fallback; } catch (e) { return fallback; }
+    }
+  }
+  return fallback;
+}
+
+function nfSetJson(key, value) {
+  var rows = readRows(sheet('appState'));
+  for (var i = 0; i < rows.length; i++) {
+    if (str(rows[i].key) === key) {
+      updateById('appState', rows[i].id || key, { value: JSON.stringify(value) });
+      return value;
+    }
+  }
+  appendObject('appState', { id: key, key: key, value: JSON.stringify(value) });
+  return value;
+}
+
+/* ------------------------- children & auth ------------------------- */
+
+function nfPublicChild(row) {
+  if (!row) return null;
+  return {
+    id: str(row.id), name: str(row.name), role: str(row.role),
+    email: str(row.email), username: str(row.username),
+    active: row.active !== false
+  };
+}
+
+function nfChildById(id) {
+  if (!id) return null;
+  var list = nfAll('children');
+  for (var i = 0; i < list.length; i++) if (str(list[i].id) === String(id)) return list[i];
+  return null;
+}
+
+function nfFindChildByLogin(login) {
+  var target = str(login).trim().toLowerCase();
+  if (!target) return null;
+  var list = nfAll('children');
+  for (var i = 0; i < list.length; i++) {
+    var c = list[i];
+    if (str(c.username).toLowerCase() === target || str(c.email).toLowerCase() === target) return c;
+  }
+  return null;
+}
+
+function nfAdults() {
+  return memberRows().sort(function (a, b) { return num(a.order) - num(b.order); })
+    .map(function (m) { return { id: str(m.id), name: str(m.name) }; });
+}
+
+function nfAllAdultsAgreed(map) {
+  var adults = memberRows();
+  if (!adults.length) return false;
+  for (var i = 0; i < adults.length; i++) {
+    if (!map || map[str(adults[i].id)] !== true) return false;
+  }
+  return true;
+}
+
+function nfAllAdultsAgreedMap() {
+  var out = {};
+  memberRows().forEach(function (m) { out[str(m.id)] = true; });
+  return out;
+}
+
+function nfParent(me) {
+  if (!me || me.child) throw nfError('Chỉ bố mẹ mới được làm việc này.', 'auth');
+  return me;
+}
+
+/* --------------------------- allowances ---------------------------- */
+
+function nfAllowanceActive(a) {
+  if (!a.expiresAt) return true;
+  var d = new Date(str(a.expiresAt) + 'T00:00:00');
+  var today = new Date(); today.setHours(0, 0, 0, 0);
+  return !isNaN(d.getTime()) && d.getTime() >= today.getTime();
+}
+
+function nfSortAllowances(list) {
+  return list.sort(function (a, b) {
+    var ae = str(a.expiresAt), be = str(b.expiresAt);
+    if (!ae && be) return 1;
+    if (ae && !be) return -1;
+    if (ae && be && ae !== be) return ae < be ? -1 : 1;
+    return str(a.createdAt).localeCompare(str(b.createdAt));
+  });
+}
+
+function nfChildSummary(childId, allowances, requests) {
+  var all = allowances.filter(function (a) { return str(a.childId) === String(childId); });
+  var active = nfSortAllowances(all.filter(nfAllowanceActive));
+  var expired = all.filter(function (a) { return !nfAllowanceActive(a); });
+  var total = active.reduce(function (s, a) { return s + num(a.amount); }, 0);
+  var used = all.reduce(function (s, a) { return s + num(a.used); }, 0);
+  var activeUsed = active.reduce(function (s, a) { return s + num(a.used); }, 0);
+  var expiredUsed = expired.reduce(function (s, a) { return s + num(a.used); }, 0);
+  var reserved = requests.filter(function (r) {
+    return str(r.childId) === String(childId) && (r.status === 'pending' || r.status === 'approved');
+  }).reduce(function (s, r) {
+    return s + (r.allocations || []).reduce(function (x, d) { return x + num(d.amount); }, 0);
+  }, 0);
+  return {
+    all: all, active: active, expiredList: expired, total: total, used: used,
+    activeUsed: activeUsed, expiredUsed: expiredUsed,
+    expired: expired.reduce(function (s, a) { return s + Math.max(0, num(a.amount) - num(a.used)); }, 0),
+    reserved: reserved, available: Math.max(0, total - activeUsed - reserved)
+  };
+}
+
+function nfAllocate(childId, amount, excludeId) {
+  var allowances = nfAll('allowances');
+  var requests = nfAll('childRequests');
+  var summary = nfChildSummary(childId, allowances, requests);
+  var usedByOthers = {};
+  requests.forEach(function (r) {
+    if (str(r.id) === String(excludeId) || (r.status !== 'pending' && r.status !== 'approved')) return;
+    (r.allocations || []).forEach(function (d) {
+      usedByOthers[d.allowanceId] = (usedByOthers[d.allowanceId] || 0) + num(d.amount);
+    });
+  });
+  var remaining = Math.max(0, num(amount));
+  var allocations = [];
+  summary.active.forEach(function (a) {
+    if (remaining <= 0) return;
+    var free = Math.max(0, num(a.amount) - num(a.used) - (usedByOthers[a.id] || 0));
+    var take = Math.min(free, remaining);
+    if (take > 0) {
+      allocations.push({ allowanceId: a.id, amount: take });
+      remaining -= take;
+    }
+  });
+  return { allocations: allocations, unallocated: remaining };
+}
+
+function nfEnsurePeriodic() {
+  var allowances = nfAll('allowances');
+  var latest = {};
+  allowances.forEach(function (a) {
+    if (['weekly', 'monthly', 'yearly'].indexOf(str(a.period)) === -1) return;
+    var key = str(a.childId) + '|' + str(a.period) + '|' + str(a.label);
+    if (!latest[key] || str(a.createdAt) > str(latest[key].createdAt)) latest[key] = a;
+  });
+  Object.keys(latest).forEach(function (key) {
+    var base = latest[key];
+    if (!base.expiresAt || nfAllowanceActive(base)) return;
+    if (allowances.some(function (a) { return str(a.generatedFrom) === str(base.id); })) return;
+    var d = new Date(str(base.expiresAt) + 'T00:00:00');
+    if (isNaN(d.getTime())) return;
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var guard = 0;
+    do {
+      if (base.period === 'weekly') d.setDate(d.getDate() + 7);
+      if (base.period === 'monthly') d.setMonth(d.getMonth() + 1);
+      if (base.period === 'yearly') d.setFullYear(d.getFullYear() + 1);
+      guard += 1;
+    } while (d.getTime() < today.getTime() && guard < 120);
+    nfInsert('allowances', {
+      id: nfUuid('allowance'), childId: base.childId, label: base.label || 'Hạn mức định kỳ',
+      amount: num(base.amount), used: 0, expiresAt: dayValue(d),
+      period: base.period, seriesId: base.seriesId || base.id, generatedFrom: base.id,
+      createdAt: nfNow(), createdBy: base.createdBy || 'system'
+    });
+  });
+}
+
+/* ------------------------- child payloads -------------------------- */
+
+function nfFakeBalance(childId) {
+  var seeded = { 'be-an': 12480000, 'be-bao': 7350000 };
+  if (seeded[childId]) return seeded[childId];
+  var sum = 0, s = String(childId);
+  for (var i = 0; i < s.length; i++) sum += s.charCodeAt(i);
+  return 5000000 + (sum % 120) * 50000;
+}
+
+function nfChildPayload(childId) {
+  nfEnsurePeriodic();
+  var child = nfChildById(childId);
+  if (!child) throw nfError('Tài khoản con không còn tồn tại.', 'auth');
+  var allowances = nfAll('allowances').filter(function (a) { return str(a.childId) === String(childId); });
+  var requests = nfAll('childRequests').filter(function (r) { return str(r.childId) === String(childId); });
+  var contributions = nfAll('contributions').filter(function (c) { return str(c.childId) === String(childId); });
+  var pub = nfPublicChild(child);
+  return {
+    ok: true, v: getVersion(), me: pub, childMode: true, child: pub,
+    adults: nfAdults(), members: [], incomes: [], expenses: [], loans: [],
+    loanPayments: [], budgets: [], assets: [], assetTrades: [], children: [],
+    allowances: allowances, childRequests: requests, contributions: contributions,
+    market: null, fakeBalance: nfFakeBalance(childId),
+    fakeBalanceNote: 'Đây là thông tin giả để kiểm tra hệ thống, không phải số thật.',
+    decoyNote: 'Số liệu số dư là dữ liệu giả để thử nghiệm hệ thống.',
+    audit: []
+  };
+}
+
+function nfLoadChild(me, body) {
+  nfParent(me);
+  var childId = str(body.childId || body.id);
+  if (!nfChildById(childId)) throw nfError('Tài khoản con không còn tồn tại.');
+  return nfChildPayload(childId);
+}
+
+/* ------------------------------ market ----------------------------- */
+
+function nfDefaultMarket() {
+  return {
+    updatedAt: nfNow(), source: 'Nguồn tổng hợp — cập nhật trong ứng dụng', stale: false,
+    gold: [
+      { name: 'Vàng miếng SJC', buy: 91500000, sell: 92500000, unit: 'lượng' },
+      { name: 'Vàng nhẫn 9999', buy: 90700000, sell: 91800000, unit: 'lượng' },
+      { name: 'Vàng 24K', buy: 89900000, sell: 90900000, unit: 'lượng' }
+    ],
+    rates: [
+      { bank: 'Vietcombank', terms: { '1': 3.1, '3': 3.4, '6': 4.2, '12': 5.2, '24': 5.4 } },
+      { bank: 'BIDV', terms: { '1': 3.2, '3': 3.5, '6': 4.3, '12': 5.3, '24': 5.5 } },
+      { bank: 'Techcombank', terms: { '1': 3.5, '3': 3.8, '6': 4.6, '12': 5.5, '24': 5.7 } },
+      { bank: 'ACB', terms: { '1': 3.3, '3': 3.7, '6': 4.4, '12': 5.4, '24': 5.6 } },
+      { bank: 'MBBank', terms: { '1': 3.4, '3': 3.9, '6': 4.8, '12': 5.6, '24': 5.8 } }
+    ],
+    indices: [
+      { name: 'VN-Index', value: '1.285,42', change: 0.65 },
+      { name: 'HNX-Index', value: '231,08', change: -0.24 },
+      { name: 'UPCoM', value: '92,14', change: 0.18 }
+    ],
+    watchlist: [],
+    realEstate: [
+      { title: 'Giá chung cư TP.HCM tiếp tục giữ mặt bằng', source: 'VnExpress', area: 'TP.HCM', note: 'Tham khảo, không phải giao dịch', url: 'https://vnexpress.net/bat-dong-san' },
+      { title: 'Nguồn cung căn hộ mới tại Hà Nội tăng nhẹ', source: 'Batdongsan.com.vn', area: 'Hà Nội', note: 'Tham khảo, không phải giao dịch', url: 'https://batdongsan.com.vn/tin-tuc' }
+    ]
+  };
+}
+
+function nfMarket() {
+  var m = nfJson('market', null);
+  if (!m || !m.gold) { m = nfDefaultMarket(); nfSetJson('market', m); }
+  return m;
+}
+
+function nfRefreshMarket(me, body) {
+  nfParent(me);
+  var m = nfMarket();
+  if (body && body.stale) {
+    m.stale = true;
+    m.updatedAt = new Date(Date.now() - 2 * 86400000).toISOString();
+  } else {
+    m.stale = false;
+    m.updatedAt = nfNow();
+    m.source = 'Nguồn tổng hợp — cập nhật trong ứng dụng';
+  }
+  nfSetJson('market', m);
+  return { ok: true, market: m };
+}
+
+function nfSaveWatchlistItem(me, body) {
+  nfParent(me);
+  var symbol = str(body.symbol).trim().toUpperCase();
+  if (!symbol) throw nfError('Nhập mã cần theo dõi.');
+  var price = num(body.price);
+  if (price <= 0) throw nfError('Nhập giá lớn hơn 0.');
+  var m = nfMarket();
+  var row = m.watchlist.filter(function (x) { return x.symbol === symbol; })[0];
+  if (row) {
+    row.name = str(body.name || row.name || symbol);
+    row.price = price;
+    row.assetId = str(body.assetId);
+  } else {
+    m.watchlist.push({ symbol: symbol, name: str(body.name || symbol), price: price, change: 0, assetId: str(body.assetId) });
+  }
+  nfSetJson('market', m);
+  return { ok: true, market: m };
+}
+
+function nfDeleteWatchlistItem(me, body) {
+  nfParent(me);
+  var m = nfMarket();
+  var symbol = str(body.symbol).toUpperCase();
+  m.watchlist = m.watchlist.filter(function (x) { return x.symbol !== symbol; });
+  nfSetJson('market', m);
+  return { ok: true, market: m };
+}
+
+function nfParentExtras() {
+  nfEnsurePeriodic();
+  return {
+    assets: nfAll('assets'),
+    assetTrades: nfAll('assetTrades'),
+    children: nfAll('children').map(nfPublicChild),
+    allowances: nfAll('allowances'),
+    childRequests: nfAll('childRequests'),
+    contributions: nfAll('contributions'),
+    market: nfMarket()
+  };
+}
+
+/* ------------------------------ assets ----------------------------- */
+
+function nfAssetById(id) { return nfFind('assets', id); }
+
+function nfReserved(assetId, excludeId) {
+  return nfAll('assetTrades').filter(function (t) {
+    return str(t.assetId) === String(assetId) && str(t.id) !== String(excludeId) &&
+      t.kind === 'sell' && (t.status === 'pending' || t.status === 'approved');
+  }).reduce(function (s, t) { return s + num(t.quantity); }, 0);
+}
+
+function nfCashExpense(o) {
+  appendObject('expenses', {
+    id: o.id, title: o.title, amount: o.amount, category: o.category, reason: o.reason,
+    requester: o.requester, created: o.created || nfNow(), status: 'purchased',
+    agreed: JSON.stringify(nfAllAdultsAgreedMap()), approvedAt: o.date, purchasedAt: o.date,
+    assetId: o.assetId || '', childId: o.childId || '', childRequestId: o.childRequestId || ''
+  });
+}
+
+function nfCashIncome(o) {
+  appendObject('incomes', {
+    id: o.id, amount: o.amount, date: o.date, member: o.member, note: o.note,
+    createdBy: o.member, createdAt: nfNow(), category: o.category,
+    assetId: o.assetId || '', childId: o.childId || '', childRequestId: o.childRequestId || ''
+  });
+}
+
+function nfDeleteCash(id) {
+  if (!id) return;
+  deleteIfExists('incomes', id);
+  deleteIfExists('expenses', id);
+}
+
+function nfApplyUndo(me, trade) {
+  var orig = nfFind('assetTrades', trade.undoOf);
+  if (!orig || orig.kind === 'undo' || orig.status !== 'done' || orig.undone) {
+    throw nfError('Giao dịch gốc không còn có thể hoàn tác.');
+  }
+  var asset = nfAssetById(orig.assetId);
+  if (!asset) throw nfError('Tài sản không còn tồn tại.');
+  asset.quantity = Math.max(0, num(asset.quantity) - num(orig.qtyDelta));
+  asset.cost = Math.max(0, num(asset.cost) - num(orig.costDelta));
+  asset.realized = num(asset.realized) - num(orig.realizedDelta);
+  asset.status = asset.quantity > 0 ? 'holding' : 'closed';
+  nfPatch('assets', asset.id, asset);
+  nfDeleteCash(orig.cashId);
+  orig.undone = true;
+  orig.undoneAt = nfNow();
+  orig.undoTradeId = trade.id;
+  orig.cashId = '';
+  nfPatch('assetTrades', orig.id, orig);
+  trade.status = 'done';
+  trade.completedAt = nfNow();
+  trade.cashId = '';
+  nfPatch('assetTrades', trade.id, trade);
+}
+
+function nfApplyTrade(me, trade) {
+  if (trade.kind === 'undo') { nfApplyUndo(me, trade); return; }
+  var asset = nfAssetById(trade.assetId);
+  if (!asset) throw nfError('Tài sản không còn tồn tại.');
+  var qty = Math.max(0, num(trade.quantity));
+  var gross = qty * num(trade.price);
+  var fee = num(trade.fee);
+  var cashId = trade.cashId || nfUuid('cash');
+  if (trade.kind === 'buy' || trade.kind === 'gift_in') {
+    var costAdded = (trade.source === 'gift' ? 0 : gross) + fee;
+    asset.quantity = num(asset.quantity) + qty;
+    asset.cost = num(asset.cost) + costAdded;
+    trade.qtyDelta = qty;
+    trade.costDelta = costAdded;
+    trade.realizedDelta = 0;
+    if (trade.source === 'fund') {
+      nfCashExpense({
+        id: cashId, title: 'Mua ' + asset.name, amount: gross + fee, category: 'asset_buy',
+        reason: trade.note || 'Mua tài sản', requester: trade.person || me.id,
+        created: trade.createdAt || nfNow(), date: trade.date, assetId: asset.id
+      });
+      trade.cashId = cashId;
+    }
+  } else {
+    var costOut = num(asset.quantity) > 0 ? num(asset.cost) * (qty / num(asset.quantity)) : 0;
+    asset.quantity = Math.max(0, num(asset.quantity) - qty);
+    asset.cost = Math.max(0, num(asset.cost) - costOut);
+    trade.qtyDelta = -qty;
+    trade.costDelta = -costOut;
+    if (trade.kind === 'sell') {
+      var net = gross - fee;
+      asset.realized = num(asset.realized) + net - costOut;
+      trade.realizedDelta = net - costOut;
+      trade.realized = net - costOut;
+      if (trade.source === 'fund') {
+        nfCashIncome({
+          id: cashId, amount: net, date: trade.date, member: trade.person || me.id,
+          note: 'Bán ' + asset.name + (trade.note ? ' · ' + trade.note : ''),
+          category: 'asset_sell', assetId: asset.id
+        });
+        trade.cashId = cashId;
+      }
+    } else {
+      asset.realized = num(asset.realized) - costOut;
+      trade.realizedDelta = -costOut;
+      trade.realized = -costOut;
+    }
+  }
+  trade.status = 'done';
+  trade.completedAt = nfNow();
+  asset.status = asset.quantity > 0 ? 'holding' : 'closed';
+  nfPatch('assets', asset.id, asset);
+  nfPatch('assetTrades', trade.id, trade);
+}
+
+function nfSaveAsset(me, body) {
+  nfParent(me);
+  var name = str(body.name).trim();
+  var type = str(body.type);
+  if (!name || !type) throw nfError('Nhập tên và loại tài sản.');
+  if (body.id) {
+    var asset = nfAssetById(body.id);
+    if (!asset) throw nfError('Tài sản không còn tồn tại.');
+    ['name', 'type', 'symbol', 'owner', 'unit', 'place', 'note'].forEach(function (k) {
+      if (body[k] !== undefined) asset[k] = str(body[k]);
+    });
+    if (body.price !== undefined && num(body.price) >= 0) {
+      asset.price = num(body.price);
+      asset.priceDate = nfDay(body.date || asset.priceDate);
+    }
+    nfPatch('assets', asset.id, asset);
+    return { ok: true, asset: asset };
+  }
+  var now = nfNow();
+  var row = {
+    id: nfUuid('asset'), name: name, type: type, symbol: str(body.symbol),
+    owner: str(body.owner) || 'Cả hai', unit: str(body.unit) || 'đơn vị',
+    quantity: 0, cost: 0, price: num(body.price), priceDate: nfDay(body.date),
+    place: str(body.place), note: str(body.note),
+    status: body.source === 'fund' ? 'pending' : 'holding', realized: 0,
+    priceHistory: [{ date: nfDay(body.date), price: num(body.price) }],
+    createdAt: now, createdBy: me.id
+  };
+  nfInsert('assets', row);
+  var qty = Math.max(0, num(body.quantity));
+  if (qty > 0) {
+    var trade = {
+      id: nfUuid('trade'), assetId: row.id, kind: body.source === 'gift' ? 'gift_in' : 'buy',
+      quantity: qty, price: num(body.price), fee: num(body.fee), date: nfDay(body.date),
+      source: str(body.source) || 'outside', person: str(body.person) || me.id,
+      note: str(body.note), status: 'pending',
+      agreed: {}, createdBy: me.id, createdAt: now, cashId: ''
+    };
+    trade.agreed[me.id] = true;
+    nfInsert('assetTrades', trade);
+    if (body.source === 'outside' || body.source === 'gift') {
+      trade.agreed = nfAllAdultsAgreedMap();
+      nfPatch('assetTrades', trade.id, trade);
+      nfApplyTrade(me, trade);
+    }
+  }
+  return { ok: true, asset: row };
+}
+
+function nfDeleteAsset(me, body) {
+  nfParent(me);
+  var asset = nfAssetById(body.id);
+  if (!asset) throw nfError('Tài sản không còn tồn tại.');
+  var hasCash = readRows(sheet('incomes')).some(function (r) { return str(r.assetId) === str(body.id); }) ||
+    readRows(sheet('expenses')).some(function (r) { return str(r.assetId) === str(body.id); });
+  var hasTrade = nfAll('assetTrades').some(function (t) {
+    return str(t.assetId) === str(body.id) && t.status === 'done' && !t.undone && str(t.cashId);
+  });
+  if (hasCash || hasTrade) {
+    throw nfError('Tài sản đã có giao dịch tiền. Hãy hoàn tác các giao dịch liên quan trước khi xoá.');
+  }
+  nfRemove('assets', body.id);
+  nfAll('assetTrades').filter(function (t) { return str(t.assetId) === str(body.id); })
+    .forEach(function (t) { nfRemove('assetTrades', t.id); });
+  return { ok: true };
+}
+
+function nfRequestAssetUndo(me, body) {
+  nfParent(me);
+  var orig = nfFind('assetTrades', body.id);
+  if (!orig || orig.status !== 'done') throw nfError('Chỉ hoàn tác giao dịch đã hoàn tất.');
+  if (orig.kind === 'undo') throw nfError('Không thể hoàn tác một giao dịch hoàn tác.');
+  if (orig.undone) throw nfError('Giao dịch này đã được hoàn tác.');
+  var trades = nfAll('assetTrades');
+  var dup = trades.some(function (t) {
+    return t.kind === 'undo' && str(t.undoOf) === str(orig.id) && (t.status === 'pending' || t.status === 'approved');
+  });
+  if (dup) throw nfError('Giao dịch này đang có yêu cầu hoàn tác chờ duyệt.');
+  var latest = trades.filter(function (t) {
+    return str(t.assetId) === str(orig.assetId) && t.kind !== 'undo' && t.status === 'done' && !t.undone;
+  }).sort(function (a, b) {
+    return new Date(a.completedAt || a.date).getTime() - new Date(b.completedAt || b.date).getTime();
+  }).pop();
+  if (latest && str(latest.id) !== str(orig.id)) throw nfError('Chỉ hoàn tác giao dịch hoàn tất gần nhất của tài sản này.');
+  if (orig.kind === 'buy' || orig.kind === 'gift_in') {
+    var asset = nfAssetById(orig.assetId);
+    if (num(asset.quantity) - num(orig.quantity) < nfReserved(orig.assetId)) {
+      throw nfError('Không thể hoàn tác vì đang có lệnh bán giữ chỗ cho số lượng này.');
+    }
+  }
+  var row = {
+    id: nfUuid('trade'), assetId: orig.assetId, kind: 'undo', undoOf: orig.id,
+    quantity: num(orig.quantity), price: num(orig.price), fee: 0, date: nfToday(),
+    source: '', person: me.id, note: 'Hoàn tác: ' + (orig.note || ''),
+    status: 'pending', agreed: {}, createdBy: me.id, createdAt: nfNow(),
+    urgent: false, cashId: ''
+  };
+  row.agreed[me.id] = true;
+  nfInsert('assetTrades', row);
+  return { ok: true, trade: row };
+}
+
+function nfAdjustAssetQuantity(me, body) {
+  nfParent(me);
+  var asset = nfAssetById(body.assetId);
+  if (!asset) throw nfError('Tài sản không còn tồn tại.');
+  var target = Number(body.quantity);
+  if (!isFinite(target) || target < 0) throw nfError('Số lượng điều chỉnh không hợp lệ.');
+  var current = num(asset.quantity);
+  if (target === current) throw nfError('Số lượng chưa thay đổi.');
+  if (target < nfReserved(asset.id)) throw nfError('Số lượng không thể nhỏ hơn phần đang giữ chỗ để bán.');
+  var avgCost = current > 0 ? num(asset.cost) / current : 0;
+  var delta = target - current;
+  var now = nfNow();
+  asset.quantity = target;
+  asset.cost = Math.max(0, num(asset.cost) + delta * avgCost);
+  asset.status = target > 0 ? 'holding' : 'closed';
+  nfPatch('assets', asset.id, asset);
+  var trade = {
+    id: nfUuid('trade'), assetId: asset.id, kind: 'adjust', quantity: Math.abs(delta),
+    price: avgCost, fee: 0, date: nfDay(body.date), source: '', person: me.id,
+    note: body.note || 'Điều chỉnh số lượng', status: 'done',
+    agreed: nfAllAdultsAgreedMap(), createdBy: me.id, createdAt: now,
+    completedAt: now, cashId: '', qtyDelta: delta, costDelta: delta * avgCost,
+    realizedDelta: 0
+  };
+  nfInsert('assetTrades', trade);
+  return { ok: true, asset: asset, trade: trade };
+}
+
+function nfUpdateAssetPrice(me, body) {
+  nfParent(me);
+  var asset = nfAssetById(body.assetId);
+  if (!asset) throw nfError('Tài sản không còn tồn tại.');
+  var price = num(body.price);
+  if (price <= 0) throw nfError('Nhập giá lớn hơn 0.');
+  asset.price = price;
+  asset.priceDate = nfDay(body.date);
+  asset.priceHistory = (asset.priceHistory || []).concat([{ date: asset.priceDate, price: price }]).slice(-24);
+  nfPatch('assets', asset.id, asset);
+  return { ok: true, asset: asset };
+}
+
+function nfSaveAssetTrade(me, body) {
+  nfParent(me);
+  var asset = nfAssetById(body.assetId);
+  if (!asset) throw nfError('Tài sản không còn tồn tại.');
+  var kind = ['buy', 'sell', 'gift_out', 'loss'].indexOf(str(body.kind)) !== -1 ? str(body.kind) : 'buy';
+  var qty = num(body.quantity);
+  if (qty <= 0) throw nfError('Nhập số lượng lớn hơn 0.');
+  if (kind === 'sell' || kind === 'gift_out' || kind === 'loss') {
+    var available = num(asset.quantity) - nfReserved(asset.id);
+    if (qty > available) throw nfError('Chỉ còn ' + available + ' ' + asset.unit + ' có thể dùng.');
+  }
+  var now = nfNow();
+  var trade = {
+    id: nfUuid('trade'), assetId: asset.id, kind: kind, quantity: qty,
+    price: num(body.price), fee: num(body.fee), date: nfDay(body.date),
+    source: str(body.source) || 'fund', person: str(body.person) || me.id,
+    note: str(body.note), status: 'pending', agreed: {}, createdBy: me.id,
+    createdAt: now, urgent: !!body.urgent, cashId: ''
+  };
+  trade.agreed[me.id] = true;
+  nfInsert('assetTrades', trade);
+  if (body.urgent && (kind === 'buy' || kind === 'sell')) {
+    trade.status = 'approved';
+    trade.approvedAt = now;
+    trade.urgentBy = me.id;
+    trade.urgentAt = now;
+    trade.urgentAck = '';
+    nfPatch('assetTrades', trade.id, trade);
+  }
+  if (kind === 'gift_out' || kind === 'loss' || (kind === 'buy' && body.source === 'outside')) {
+    trade.agreed = nfAllAdultsAgreedMap();
+    nfPatch('assetTrades', trade.id, trade);
+    nfApplyTrade(me, trade);
+  }
+  return { ok: true, trade: trade };
+}
+
+function nfUpdateAssetTrade(me, body) {
+  nfParent(me);
+  var trade = nfFind('assetTrades', body.id);
+  if (!trade) throw nfError('Giao dịch không còn tồn tại.');
+  if (trade.kind === 'undo') throw nfError('Không thể sửa yêu cầu hoàn tác. Hãy huỷ và tạo lại.');
+  if (trade.status !== 'pending' && trade.status !== 'approved') throw nfError('Chỉ sửa giao dịch đang chờ hoặc đã duyệt.');
+  var asset = nfAssetById(trade.assetId);
+  if (!asset) throw nfError('Tài sản không còn tồn tại.');
+  var qty = num(body.quantity);
+  if (qty <= 0) throw nfError('Nhập số lượng lớn hơn 0.');
+  if (trade.kind === 'sell' || trade.kind === 'gift_out' || trade.kind === 'loss') {
+    var available = num(asset.quantity) - nfReserved(asset.id, trade.id);
+    if (qty > available) throw nfError('Chỉ còn ' + available + ' ' + asset.unit + ' có thể dùng.');
+  }
+  trade.quantity = qty;
+  trade.price = num(body.price);
+  trade.fee = num(body.fee);
+  trade.date = nfDay(body.date || trade.date);
+  trade.source = str(body.source || trade.source);
+  trade.person = str(body.person || trade.person);
+  trade.note = str(body.note);
+  trade.updatedAt = nfNow();
+  if (trade.status === 'approved') {
+    trade.status = 'pending';
+    trade.approvedAt = '';
+    trade.agreed = {};
+    trade.urgent = false; trade.urgentBy = ''; trade.urgentAt = '';
+    trade.urgentAck = ''; trade.urgentAckBy = ''; trade.urgentAckAt = '';
+  }
+  trade.agreed[me.id] = true;
+  nfPatch('assetTrades', trade.id, trade);
+  return { ok: true, trade: trade };
+}
+
+function nfApproveAssetTrade(me, body) {
+  nfParent(me);
+  var trade = nfFind('assetTrades', body.id);
+  if (!trade) throw nfError('Giao dịch không còn tồn tại.');
+  if (trade.status !== 'pending') return { ok: true, trade: trade };
+  trade.agreed[me.id] = true;
+  if (nfAllAdultsAgreed(trade.agreed)) {
+    trade.status = 'approved';
+    trade.approvedAt = nfNow();
+  }
+  nfPatch('assetTrades', trade.id, trade);
+  return { ok: true, trade: trade };
+}
+
+function nfCompleteAssetTrade(me, body) {
+  nfParent(me);
+  var trade = nfFind('assetTrades', body.id);
+  if (!trade) throw nfError('Giao dịch không còn tồn tại.');
+  if (trade.status !== 'approved') throw nfError('Giao dịch chưa đủ duyệt.');
+  if (trade.urgent && trade.urgentAck !== 'ok') {
+    throw nfError('Cần người còn lại xác nhận giao dịch gấp trước khi chuyển tiền.');
+  }
+  nfApplyTrade(me, trade);
+  return { ok: true, trade: trade };
+}
+
+function nfAckAssetUrgent(me, body) {
+  nfParent(me);
+  var trade = nfFind('assetTrades', body.id);
+  if (!trade) throw nfError('Giao dịch không còn tồn tại.');
+  if (!trade.urgent) throw nfError('Giao dịch này không phải giao dịch gấp.');
+  if (trade.status === 'done') throw nfError('Giao dịch đã hoàn tất, không thể phản đối. Hãy dùng hoàn tác.');
+  if (trade.status !== 'approved') throw nfError('Giao dịch chưa được duyệt gấp.');
+  if (str(trade.urgentBy) === str(me.id)) throw nfError('Người còn lại phải xác nhận giao dịch gấp.');
+  var now = nfNow();
+  trade.urgentAck = body.ok ? 'ok' : 'no';
+  trade.urgentAckBy = me.id;
+  trade.urgentAckAt = now;
+  if (body.ok) trade.agreed[me.id] = true;
+  else {
+    trade.status = 'rejected';
+    trade.rejectedBy = me.id;
+    trade.rejectedAt = now;
+    trade.rejectNote = 'Phản đối giao dịch gấp';
+  }
+  nfPatch('assetTrades', trade.id, trade);
+  return { ok: true, trade: trade };
+}
+
+function nfRejectAssetTrade(me, body) {
+  nfParent(me);
+  var trade = nfFind('assetTrades', body.id);
+  if (!trade) throw nfError('Giao dịch không còn tồn tại.');
+  if (trade.status === 'done') throw nfError('Giao dịch đã hoàn tất, không thể từ chối.');
+  if (trade.status !== 'pending' && trade.status !== 'approved') throw nfError('Giao dịch không còn chờ duyệt.');
+  trade.status = 'rejected';
+  trade.rejectedBy = me.id;
+  trade.rejectedAt = nfNow();
+  trade.rejectNote = str(body.reason);
+  nfPatch('assetTrades', trade.id, trade);
+  return { ok: true, trade: trade };
+}
+
+function nfCancelAssetTrade(me, body) {
+  nfParent(me);
+  var trade = nfFind('assetTrades', body.id);
+  if (!trade) throw nfError('Giao dịch không còn tồn tại.');
+  if (trade.createdBy !== me.id) throw nfError('Chỉ người tạo lệnh mới được huỷ.');
+  if (trade.status !== 'pending' && trade.status !== 'approved') throw nfError('Giao dịch không còn chờ duyệt.');
+  trade.status = 'cancelled';
+  trade.cancelledBy = me.id;
+  trade.cancelledAt = nfNow();
+  trade.cancelReason = str(body.reason);
+  nfPatch('assetTrades', trade.id, trade);
+  return { ok: true, trade: trade };
+}
+
+/* ------------------------- child requests -------------------------- */
+
+function nfSaveAllowance(me, body) {
+  nfParent(me);
+  var childId = str(body.childId);
+  if (!nfChildById(childId)) throw nfError('Tài khoản con không còn tồn tại.');
+  var amount = num(body.amount);
+  if (amount <= 0) throw nfError('Nhập hạn mức lớn hơn 0.');
+  var row = {
+    id: nfUuid('allowance'), childId: childId, label: str(body.label) || 'Cấp thêm',
+    amount: amount, used: 0, expiresAt: str(body.expiresAt || ''),
+    period: str(body.period) || 'extra', seriesId: '', generatedFrom: '',
+    createdAt: nfNow(), createdBy: me.id
+  };
+  nfInsert('allowances', row);
+  return { ok: true, allowance: row };
+}
+
+function nfFindRequest(id) { return nfFind('childRequests', id); }
+
+function nfAddChildRequest(me, body) {
+  var childId = me.child ? str(me.id) : str(body.childId);
+  if (me.child && childId !== str(me.id)) throw nfError('Con chỉ gửi yêu cầu cho chính mình.', 'auth');
+  if (!nfChildById(childId)) throw nfError('Tài khoản con không còn tồn tại.');
+  var amount = num(body.amount);
+  if (amount <= 0) throw nfError('Nhập số tiền lớn hơn 0.');
+  var title = str(body.title).trim();
+  if (!title) throw nfError('Nhập tên món cần mua.');
+  var alloc = nfAllocate(childId, amount);
+  var row = {
+    id: nfUuid('cr'), childId: childId, title: title, amount: amount,
+    category: str(body.category) || 'other', reason: str(body.reason), date: nfDay(body.date),
+    status: 'pending', agreed: {}, urgent: false, overLimit: alloc.unallocated > 0,
+    allocations: alloc.allocations, deductions: [],
+    createdBy: me.id, createdAt: nfNow()
+  };
+  if (!me.child) row.agreed[me.id] = true;
+  nfInsert('childRequests', row);
+  return { ok: true, request: row };
+}
+
+function nfApproveChildRequest(me, body) {
+  nfParent(me);
+  var row = nfFindRequest(body.id);
+  if (!row) throw nfError('Yêu cầu không còn tồn tại.');
+  if (row.status !== 'pending') return { ok: true, request: row };
+  var alloc = nfAllocate(row.childId, row.amount, row.id);
+  if (alloc.unallocated > 0) throw nfError('Hạn mức không đủ để duyệt yêu cầu này. Hãy cấp thêm hạn mức.');
+  row.allocations = alloc.allocations;
+  row.overLimit = false;
+  row.agreed[me.id] = true;
+  if (nfAllAdultsAgreed(row.agreed)) {
+    row.status = 'approved';
+    row.approvedAt = nfNow();
+  }
+  nfPatch('childRequests', row.id, row);
+  return { ok: true, request: row };
+}
+
+function nfUrgentChildRequest(me, body) {
+  nfParent(me);
+  var row = nfFindRequest(body.id);
+  if (!row) throw nfError('Yêu cầu không còn tồn tại.');
+  if (row.status !== 'pending' && row.status !== 'approved') throw nfError('Yêu cầu không còn chờ duyệt.');
+  var alloc = nfAllocate(row.childId, row.amount, row.id);
+  if (alloc.unallocated > 0) throw nfError('Hạn mức không đủ để duyệt gấp. Hãy cấp thêm hạn mức.');
+  row.agreed[me.id] = true;
+  row.allocations = alloc.allocations;
+  row.overLimit = false;
+  row.status = 'approved';
+  row.approvedAt = row.approvedAt || nfNow();
+  row.urgent = true;
+  row.urgentBy = me.id;
+  row.urgentAt = nfNow();
+  row.urgentAck = nfAllAdultsAgreed(row.agreed) ? 'ok' : '';
+  row.urgentAckAt = row.urgentAck ? nfNow() : '';
+  nfPatch('childRequests', row.id, row);
+  return { ok: true, request: row };
+}
+
+function nfAckChildUrgent(me, body) {
+  nfParent(me);
+  var row = nfFindRequest(body.id);
+  if (!row || !row.urgent) throw nfError('Yêu cầu gấp không còn tồn tại.');
+  if (row.status === 'purchased' || row.status === 'refund_pending' || row.status === 'refunded') {
+    if (!body.ok) throw nfError('Khoản này đã được mua. Hãy dùng yêu cầu hoàn tiền.');
+    return { ok: true, request: row };
+  }
+  if (row.status !== 'approved') throw nfError('Yêu cầu không còn chờ xác nhận.');
+  if (str(row.urgentBy) === str(me.id)) throw nfError('Người còn lại phải xác nhận yêu cầu gấp.');
+  if (row.agreed[me.id] === true) {
+    row.urgentAck = 'ok'; row.urgentAckAt = nfNow(); row.urgentAckNote = str(body.note);
+    nfPatch('childRequests', row.id, row);
+    return { ok: true, request: row };
+  }
+  row.urgentAck = body.ok ? 'ok' : 'no';
+  row.urgentAckAt = nfNow();
+  row.urgentAckNote = str(body.note);
+  if (!body.ok) {
+    row.status = 'rejected';
+    row.rejectedBy = me.id;
+    row.rejectedAt = nfNow();
+    row.rejectNote = str(body.note) || 'Phản đối duyệt gấp';
+  }
+  nfPatch('childRequests', row.id, row);
+  return { ok: true, request: row };
+}
+
+function nfCompleteChildRequest(me, body) {
+  var row = nfFindRequest(body.id);
+  if (!row) throw nfError('Yêu cầu không còn tồn tại.');
+  if (me.child && str(row.childId) !== str(me.id)) throw nfError('Con chỉ xác nhận yêu cầu của mình.', 'auth');
+  if (row.status !== 'approved') throw nfError('Yêu cầu chưa đủ duyệt.');
+  if (row.urgent && !row.urgentAck) {
+    if (!nfAllAdultsAgreed(row.agreed)) throw nfError('Cần người còn lại xác nhận khoản gấp trước khi mua.');
+    row.urgentAck = 'ok'; row.urgentAckAt = nfNow(); row.urgentAckNote = '';
+  }
+  if (row.urgentAck === 'no') throw nfError('Khoản gấp đã bị phản đối.');
+  var alloc = nfAllocate(row.childId, row.amount, row.id);
+  if (alloc.unallocated > 0) throw nfError('Hạn mức không đủ để xác nhận mua. Hãy cấp thêm hạn mức trước.');
+  var deductions = [];
+  alloc.allocations.forEach(function (d) {
+    var a = nfFind('allowances', d.allowanceId);
+    if (!a) return;
+    a.used = num(a.used) + num(d.amount);
+    nfPatch('allowances', a.id, a);
+    deductions.push({ allowanceId: a.id, amount: num(d.amount) });
+  });
+  row.allocations = alloc.allocations;
+  row.deductions = deductions;
+  row.status = 'purchased';
+  row.purchasedAt = nfNow();
+  row.purchasedBy = me.id;
+  nfPatch('childRequests', row.id, row);
+  var child = nfChildById(row.childId);
+  nfCashExpense({
+    id: nfUuid('child-cash'), title: 'Cho ' + (child ? child.name : 'Con') + ': ' + row.title,
+    amount: num(row.amount), category: 'child_spend', reason: row.reason || 'Chi tiêu của con',
+    requester: (child && child.parentId) || me.id, created: nfNow(), date: nfToday(),
+    childId: row.childId, childRequestId: row.id
+  });
+  return { ok: true, request: row };
+}
+
+function nfRejectChildRequest(me, body) {
+  nfParent(me);
+  var row = nfFindRequest(body.id);
+  if (!row) throw nfError('Yêu cầu không còn tồn tại.');
+  if (row.status !== 'pending') throw nfError('Yêu cầu không còn chờ duyệt.');
+  row.status = 'rejected';
+  row.rejectedBy = me.id;
+  row.rejectedAt = nfNow();
+  row.rejectNote = str(body.reason);
+  nfPatch('childRequests', row.id, row);
+  return { ok: true, request: row };
+}
+
+function nfCancelChildRequest(me, body) {
+  var row = nfFindRequest(body.id);
+  if (!row) throw nfError('Yêu cầu không còn tồn tại.');
+  if (me.child && str(row.childId) !== str(me.id)) throw nfError('Con chỉ huỷ yêu cầu của mình.', 'auth');
+  if (row.status !== 'pending' && row.status !== 'approved') throw nfError('Không thể huỷ yêu cầu ở trạng thái này.');
+  row.status = 'cancelled';
+  row.cancelledBy = me.id;
+  row.cancelledAt = nfNow();
+  row.cancelReason = str(body.reason);
+  nfPatch('childRequests', row.id, row);
+  return { ok: true, request: row };
+}
+
+function nfRequestChildRefund(me, body) {
+  var row = nfFindRequest(body.id);
+  if (!row) throw nfError('Yêu cầu không còn tồn tại.');
+  if (me.child && str(row.childId) !== str(me.id)) throw nfError('Con chỉ yêu cầu hoàn tiền khoản của mình.', 'auth');
+  if (row.status !== 'purchased') throw nfError('Chỉ hoàn tiền khoản đã mua.');
+  row.status = 'refund_pending';
+  row.refundRequestedAt = nfNow();
+  row.refundAgreed = {};
+  nfPatch('childRequests', row.id, row);
+  return { ok: true, request: row };
+}
+
+function nfConfirmChildRefund(me, body) {
+  nfParent(me);
+  var row = nfFindRequest(body.id);
+  if (!row || row.status !== 'refund_pending') throw nfError('Không có yêu cầu hoàn tiền.');
+  row.refundAgreed = row.refundAgreed || {};
+  row.refundAgreed[me.id] = true;
+  if (nfAllAdultsAgreed(row.refundAgreed)) {
+    row.status = 'refunded';
+    row.refundedAt = nfNow();
+    (row.deductions || []).forEach(function (d) {
+      var a = nfFind('allowances', d.allowanceId);
+      if (a) { a.used = Math.max(0, num(a.used) - num(d.amount)); nfPatch('allowances', a.id, a); }
+    });
+    nfCashIncome({
+      id: nfUuid('child-refund'), amount: num(row.amount), date: nfToday(), member: me.id,
+      note: 'Hoàn tiền cho con', category: 'child_refund',
+      childId: row.childId, childRequestId: row.id
+    });
+  }
+  nfPatch('childRequests', row.id, row);
+  return { ok: true, request: row };
+}
+
+/* -------------------------- contributions -------------------------- */
+
+function nfAddContribution(me, body) {
+  var childId = me.child ? str(me.id) : str(body.childId);
+  if (!nfChildById(childId)) throw nfError('Tài khoản con không còn tồn tại.');
+  var amount = num(body.amount);
+  if (amount <= 0) throw nfError('Nhập số tiền đóng góp lớn hơn 0.');
+  var row = {
+    id: nfUuid('ct'), childId: childId, amount: amount, date: nfDay(body.date),
+    note: str(body.note), status: 'pending', agreed: {}, createdAt: nfNow()
+  };
+  row.agreed[me.id] = true;
+  nfInsert('contributions', row);
+  return { ok: true, contribution: row };
+}
+
+function nfConfirmContribution(me, body) {
+  nfParent(me);
+  var row = nfFind('contributions', body.id);
+  if (!row) throw nfError('Khoản đóng góp không còn tồn tại.');
+  row.agreed = row.agreed || {};
+  row.agreed[me.id] = true;
+  if (nfAllAdultsAgreed(row.agreed)) {
+    row.status = 'received';
+    row.receivedAt = nfNow();
+    row.receivedBy = me.id;
+    var child = nfChildById(row.childId);
+    nfCashIncome({
+      id: nfUuid('child-contribution'), amount: num(row.amount), date: row.date, member: me.id,
+      note: (child ? child.name : 'Con') + ' đóng góp', category: 'child_contribution',
+      childId: row.childId, childRequestId: ''
+    });
+  }
+  nfPatch('contributions', row.id, row);
+  return { ok: true, contribution: row };
+}
+
+/* ---------------------------- children ----------------------------- */
+
+function nfSaveChild(me, body) {
+  nfParent(me);
+  var name = str(body.name).trim();
+  if (!name) throw nfError('Nhập tên của con.');
+  var username = str(body.username).trim().toLowerCase();
+  var password = str(body.password);
+  if (!username) throw nfError('Nhập tên đăng nhập cho con.');
+  if (password.length < 6) throw nfError('Mật khẩu cần ít nhất 6 ký tự.');
+  var list = nfAll('children');
+  if (list.some(function (c) { return str(c.username).toLowerCase() === username; })) {
+    throw nfError('Tên đăng nhập này đã được dùng.');
+  }
+  if (memberRows().some(function (m) { return str(m.login).trim().toLowerCase() === username; })) {
+    throw nfError('Tên đăng nhập này trùng tài khoản bố mẹ.');
+  }
+  var email = str(body.email).trim().toLowerCase();
+  if (email && list.some(function (c) { return str(c.email).toLowerCase() === email; })) {
+    throw nfError('Email này đã được dùng cho một tài khoản con.');
+  }
+  var row = {
+    id: nfUuid('child'), name: name, role: str(body.role) || 'Con', email: email,
+    username: username, password: createPasswordHash(password), active: true,
+    parentId: me.id, createdAt: nfNow()
+  };
+  nfInsert('children', row);
+  return { ok: true, child: nfPublicChild(row) };
+}
+
+function nfSetChildActive(me, body) {
+  nfParent(me);
+  var child = nfChildById(body.id);
+  if (!child) throw nfError('Tài khoản con không còn tồn tại.');
+  child.active = !!body.active;
+  nfPatch('children', child.id, child);
+  return { ok: true, child: nfPublicChild(child) };
+}
+
+function nfChangeChildPassword(me, body) {
+  if (!me.child) throw nfError('Chỉ tài khoản con mới tự đổi mật khẩu.', 'auth');
+  var child = nfChildById(me.id);
+  if (!child) throw nfError('Tài khoản con không còn tồn tại.', 'auth');
+  if (!verifyPassword(child.password, str(body.current))) throw nfError('Mật khẩu hiện tại không đúng.');
+  var pass = str(body.password);
+  if (pass.length < 6) throw nfError('Mật khẩu mới cần ít nhất 6 ký tự.');
+  child.password = createPasswordHash(pass);
+  nfPatch('children', child.id, child);
+  return { ok: true };
+}
+
+function nfSetChildPassword(me, body) {
+  nfParent(me);
+  var child = nfChildById(body.childId || body.id);
+  if (!child) throw nfError('Tài khoản con không còn tồn tại.');
+  var pass = str(body.password || body.newPassword);
+  if (pass.length < 6) throw nfError('Mật khẩu mới cần ít nhất 6 ký tự.');
+  child.password = createPasswordHash(pass);
+  nfPatch('children', child.id, child);
+  return { ok: true };
 }
