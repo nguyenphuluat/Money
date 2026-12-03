@@ -6,8 +6,9 @@
 2. Mở file `Code.gs` trong project, xoá hết và dán nội dung `apps-script/Code.gs` (nhánh `feat/assets-children-market`).
 3. Bấm **Save**, chọn hàm `setupSchema` và bấm **Run** một lần (cấp quyền nếu Google hỏi).
    - Hàm này chỉ thêm tab/cột còn thiếu, không xoá dữ liệu cũ.
-4. **Deploy → Manage deployments → biểu tượng bút → Version: New version → Deploy**.
-   - Giữ nguyên URL `/exec` đang có trong `assets/api.js`.
+4. **Deploy → Manage deployments → chọn bản đang dùng → biểu tượng bút → Version: New version → Deploy**.
+   - Bản đang dùng có ID `AKfycbw97FA0jfkM_v-vCNth7IbU09H7mp6opPyfIkIibLnAd5h5pB0zh1C4FXXWNRcCw7F0ig` (URL trong `assets/api.js`).
+   - Nếu tạo URL mới, phải cập nhật `API_URL` trong `assets/api.js` rồi build lại.
 5. Kiểm tra nhanh sau khi deploy: đăng nhập app, mở tab **Tài sản** và **Con**.
 
 Các tab mới sẽ được tạo tự động: `assets`, `assetTrades`, `children`, `allowances`, `childRequests`, `contributions`, `appState`.
