@@ -3,7 +3,7 @@
  * Dán URL deployment (/exec) vào API_URL bên dưới.
  */
 
-var API_URL = 'https://script.google.com/macros/s/AKfycbyiD_8tFN_saVuuYvHHkkxs1H2Pw2BCqFQ0Ca7k8va3f6Zv_HLTvRy8lAYhN6cELnTNgg/exec';
+var API_URL = 'https://script.google.com/macros/s/AKfycbw97FA0jfkM_v-vCNth7IbU09H7mp6opPyfIkIibLnAd5h5pB0zh1C4FXXWNRcCw7F0ig/exec';
 var TOKEN_KEY = 'sochitieu.token';
 var lastVersion = null;
 
