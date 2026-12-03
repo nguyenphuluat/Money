@@ -1,0 +1,41 @@
+# Deploy backend + frontend
+
+## 1. Backend (Apps Script) — bắt buộc làm trước
+
+1. Mở Google Sheet của gia đình → **Extensions → Apps Script**.
+2. Mở file `Code.gs` trong project, xoá hết và dán nội dung `apps-script/Code.gs` (nhánh `feat/assets-children-market`).
+3. Bấm **Save**, chọn hàm `setupSchema` và bấm **Run** một lần (cấp quyền nếu Google hỏi).
+   - Hàm này chỉ thêm tab/cột còn thiếu, không xoá dữ liệu cũ.
+4. **Deploy → Manage deployments → biểu tượng bút → Version: New version → Deploy**.
+   - Giữ nguyên URL `/exec` đang có trong `assets/api.js`.
+5. Kiểm tra nhanh sau khi deploy: đăng nhập app, mở tab **Tài sản** và **Con**.
+
+Các tab mới sẽ được tạo tự động: `assets`, `assetTrades`, `children`, `allowances`, `childRequests`, `contributions`, `appState`.
+Các cột mới trong `incomes`/`expenses`: `assetId`, `childId`, `childRequestId`.
+
+## 2. Frontend (GitHub Pages)
+
+Sau khi backend đã deploy và chạy được:
+
+```powershell
+git checkout main
+git merge feat/assets-children-market
+git push origin main
+```
+
+GitHub Pages sẽ tự build lại. Service worker đã được bump lên `20261204h`, nên lần mở sau sẽ lấy bản mới.
+
+## 3. Kiểm thử
+
+Bộ test backend chạy trên Node với Google Apps Script giả lập (58 kiểm tra):
+- đăng nhập bố mẹ/con, chặn con xem dữ liệu gia đình;
+- mua tài sản ngoài sổ / từ quỹ, duyệt 2 người, gấp chờ xác nhận, hoàn tác, chặn xoá;
+- hạn mức FEFO, vượt hạn mức, mua trừ hạn mức, hoàn tiền trả đúng bucket;
+- đóng góp, duyệt gấp, khoá/mở tài khoản con, đổi mật khẩu con;
+- market/watchlist.
+
+## 4. Giới hạn đã biết
+
+- `market` hiện là dữ liệu tham khảo lưu trong `appState`, cập nhật thủ công bằng nút Làm mới; chưa nối nguồn vàng/lãi suất thật.
+- Google Sheets giới hạn 10 triệu ô/file. Toàn bộ danh sách hiện đọc theo bảng; với dữ liệu rất lớn cần chuyển sang BigQuery/Postgres và phân trang theo tháng.
+- Apps Script không tự deploy được nếu máy chưa đăng nhập Google; vì vậy bước 1 phải làm trong trình duyệt đã đăng nhập.
