@@ -657,10 +657,17 @@ body.is-busy { cursor: progress; }
   background: var(--surface-field); color: var(--ink); font-size: var(--text-body);
   transition: border-color .16s var(--ease), box-shadow .16s var(--ease), background-color .16s var(--ease);
 }
+.select, select.input {
+  appearance: none; -webkit-appearance: none;
+  padding-right: 44px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748B' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 16px center;
+}
 .input::placeholder, .textarea::placeholder { color: var(--muted); }
 .input:hover, .textarea:hover { border-color: var(--line-strong); }
-.input:focus, .textarea:focus, .select:focus {
-  outline: none; border-color: var(--teal); background: var(--card);
+.input:focus, .textarea:focus, .select:focus, select.input:focus {
+  outline: none; border-color: var(--teal); background-color: var(--card);
   box-shadow: 0 0 0 3px var(--focus-halo);
 }
 .input[aria-invalid='true'], .textarea[aria-invalid='true'] { border-color: var(--danger-border); background: var(--danger-surface); }
@@ -902,6 +909,7 @@ dialog.sheet[open]::backdrop { animation: backdrop-in .2s var(--ease); }
   transition: background-color .16s var(--ease), color .16s var(--ease);
 }
 .menu-row:hover { background: var(--canvas); color: var(--ink); }
+.menu-row:focus-visible { outline: none; background: var(--canvas); color: var(--ink); }
 .menu-row--danger { color: var(--red-ink); }
 .menu-row--danger:hover { background: var(--red-bg); color: var(--red-ink); }
 
@@ -1249,7 +1257,7 @@ dialog.sheet--feature { max-width: 680px; }
 .field > span { font-size: var(--text-caption); font-weight: 600; color: var(--ink-2); }
 .form-grid-wide { grid-column: 1 / -1; }
 .form-grid .input, .form-grid .textarea { min-width: 0; }
-.menu-row-main { display: grid; gap: 2px; min-width: 0; text-align: left; }
+.menu-row-main { display: grid; gap: 2px; min-width: 0; flex: 1; text-align: left; }
 .menu-row-main b { font-size: var(--text-control); font-weight: 600; color: var(--ink); }
 .menu-row-main small { font-size: var(--text-caption); color: var(--muted); }
 .sheet--feature .menu-row { min-height: 60px; }
