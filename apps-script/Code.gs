@@ -9,7 +9,8 @@
  *        - Who has access: Anyone
  *      Copy URL kết thúc bằng /exec, dán vào assets/api.js trong web app.
  *
- * Lần chạy đầu tiên script tự tạo các tab và 2 tài khoản mặc định trong SEED_MEMBERS.
+ * Lần chạy đầu tiên script tự tạo các tab; tài khoản được thêm vào tab members.
+ * Để khởi tạo tài khoản mới, để trống cột password rồi dùng Quên mật khẩu.
  * Mật khẩu được lưu dạng hash trong cột "password" (không lưu plaintext).
  * Đổi mật khẩu bằng liên kết "Quên mật khẩu" trên web app.
  * KHÔNG đổi cột "id" sau khi đã có dữ liệu (dữ liệu tham chiếu theo id).
@@ -71,9 +72,11 @@ var INCOME_MANUAL_CATEGORIES = [
 var INCOME_AUTO_CATEGORIES = ['collect', 'borrow', 'loan_interest'];
 var CONSUMPTION_CATEGORIES = EXPENSE_MANUAL_CATEGORIES.slice();
 
-var SEED_MEMBERS = [
-  ['luat', 'ongluatlangvang@gmail.com', 'Luật', 'Chồng', 'luat123', 1],
-  ['thuong', 'thuonglt1210@gmail.com', 'Thương', 'Vợ', 'thuong123', 2]
+// SHA-256 fingerprints of credentials that were previously published as defaults.
+// Keep these rejected even if an older Sheet still contains their password hashes.
+var REVOKED_PASSWORD_SHA256 = [
+  '171d0816a2ee0f42ff8f3fab6488b7086ef56b52a33c6d85c60b257bd2ff818d',
+  '66709ebaff2f8d12e5d45c969fc3d66ffa6ab003e4023f8349b461b2cb6d4d0e'
 ];
 
 var TOKEN_DAYS = 30;
@@ -296,6 +299,9 @@ function doLogin(loginValue, password) {
   var login = String(loginValue || '').trim().toLowerCase();
   var pass = String(password || '');
   if (!login || !pass) throw new Error('Nhập tên đăng nhập và mật khẩu.');
+  if (isRevokedPassword(pass)) {
+    throw new Error('Mật khẩu mặc định cũ đã bị vô hiệu hoá. Dùng “Quên mật khẩu” để đặt mật khẩu mới.');
+  }
 
   var cache = CacheService.getScriptCache();
   var failKey = 'fail:' + login;
@@ -349,14 +355,14 @@ function doForgot(emailValue) {
   for (var i = 0; i < rows.length; i++) {
     if (str(rows[i].login).trim().toLowerCase() === login) { row = rows[i]; break; }
   }
-  if (!row) return { ok: false, error: 'Không tìm thấy tài khoản dùng email này.' };
+  if (!row) return { ok: true, member: { name: '', email: login } };
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(str(row.login))) {
-    return { ok: false, error: 'Tài khoản này không dùng email để đăng nhập.' };
+    return { ok: true, member: { name: '', email: login } };
   }
 
   var cache = CacheService.getScriptCache();
   var key = 'forgot:' + login;
-  if (cache.get(key)) return { ok: false, error: 'Vừa gửi email rồi. Thử lại sau 5 phút.' };
+  if (cache.get(key)) return { ok: true, member: { name: '', email: login } };
 
   var token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
   cache.put('reset:' + token, JSON.stringify({
@@ -365,23 +371,29 @@ function doForgot(emailValue) {
   }), RESET_MINUTES * 60);
 
   var resetUrl = APP_URL + 'reset-password.html?token=' + encodeURIComponent(token);
-  MailApp.sendEmail({
-    to: row.login,
-    name: 'Sổ Chi Tiêu Gia Đình',
-    subject: 'Đặt lại mật khẩu sổ chi tiêu gia đình',
-    body: 'Xin chào ' + str(row.name) + ',\n\nMở liên kết sau để đặt lại mật khẩu (chỉ dùng một lần, hết hạn sau ' + RESET_MINUTES + ' phút):\n' + resetUrl + '\n\nNếu không phải bạn yêu cầu, hãy bỏ qua email này.',
-    htmlBody:
-      '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#0F172A">' +
-      '<p>Xin chào <b>' + escapeHtml(row.name) + '</b>,</p>' +
-      '<p>Bạn vừa yêu cầu đặt lại mật khẩu sổ chi tiêu gia đình. Bấm nút bên dưới để tạo mật khẩu mới:</p>' +
-      '<p><a href="' + resetUrl + '" style="display:inline-block;background:#0F766E;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">Đặt lại mật khẩu</a></p>' +
-      '<p style="color:#64748B">Liên kết chỉ dùng một lần và hết hạn sau ' + RESET_MINUTES + ' phút. Nếu không phải bạn yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại không thay đổi.</p>' +
-      '<p style="color:#64748B">Mở sổ tại <a href="' + APP_URL + '">' + APP_URL + '</a>.</p>' +
-      '</div>'
-  });
+  try {
+    MailApp.sendEmail({
+      to: row.login,
+      name: 'Sổ Chi Tiêu Gia Đình',
+      subject: 'Đặt lại mật khẩu sổ chi tiêu gia đình',
+      body: 'Xin chào ' + str(row.name) + ',\n\nMở liên kết sau để đặt lại mật khẩu (chỉ dùng một lần, hết hạn sau ' + RESET_MINUTES + ' phút):\n' + resetUrl + '\n\nNếu không phải bạn yêu cầu, hãy bỏ qua email này.',
+      htmlBody:
+        '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#0F172A">' +
+        '<p>Xin chào <b>' + escapeHtml(row.name) + '</b>,</p>' +
+        '<p>Bạn vừa yêu cầu đặt lại mật khẩu sổ chi tiêu gia đình. Bấm nút bên dưới để tạo mật khẩu mới:</p>' +
+        '<p><a href="' + resetUrl + '" style="display:inline-block;background:#0F766E;color:#FFFFFF;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">Đặt lại mật khẩu</a></p>' +
+        '<p style="color:#64748B">Liên kết chỉ dùng một lần và hết hạn sau ' + RESET_MINUTES + ' phút. Nếu không phải bạn yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại không thay đổi.</p>' +
+        '<p style="color:#64748B">Mở sổ tại <a href="' + APP_URL + '">' + APP_URL + '</a>.</p>' +
+        '</div>'
+    });
+  } catch (mailError) {
+    cache.remove('reset:' + token);
+    Logger.log('Password reset email failed: ' + String(mailError && mailError.message || mailError));
+    return { ok: true, member: { name: '', email: login } };
+  }
 
   cache.put(key, '1', 300);
-  return { ok: true, member: publicMember(row) };
+  return { ok: true, member: { name: '', email: login } };
 }
 
 function doResetPassword(tokenValue, passwordValue) {
@@ -390,6 +402,7 @@ function doResetPassword(tokenValue, passwordValue) {
   if (!token) throw new Error('Liên kết đặt lại mật khẩu không hợp lệ.');
   if (pass.length < 8) throw new Error('Mật khẩu mới cần ít nhất 8 ký tự.');
   if (pass.length > 128) throw new Error('Mật khẩu mới quá dài.');
+  if (isRevokedPassword(pass)) throw new Error('Mật khẩu này đã bị vô hiệu hoá. Hãy chọn mật khẩu khác.');
 
   var cache = CacheService.getScriptCache();
   var key = 'reset:' + token;
@@ -498,6 +511,14 @@ function createPasswordHash(password) {
   return 'v1$' + salt + '$' + hashPassword(password, salt);
 }
 
+function isRevokedPassword(password) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(password || ''));
+  var digest = bytes.map(function (b) {
+    return ('0' + ((b + 256) % 256).toString(16)).slice(-2);
+  }).join('');
+  return REVOKED_PASSWORD_SHA256.indexOf(digest) !== -1;
+}
+
 function safeEqual(a, b) {
   var left = String(a || '');
   var right = String(b || '');
@@ -604,11 +625,6 @@ function ensureSchema() {
 
 function ensureSheets() {
   ensureSchema();
-  var members = sheet('members');
-  if (members.getLastRow() <= 1) {
-    SEED_MEMBERS.forEach(function (r) { members.appendRow(r); });
-    migrateMemberPasswords();
-  }
 }
 
 // Chạy hàm này một lần trong editor sau khi cập nhật code.
@@ -2802,6 +2818,7 @@ function nfSaveChild(me, body) {
   var password = str(body.password);
   if (!username) throw nfError('Nhập tên đăng nhập cho con.');
   if (password.length < 6) throw nfError('Mật khẩu cần ít nhất 6 ký tự.');
+  if (isRevokedPassword(password)) throw nfError('Mật khẩu này đã bị vô hiệu hoá. Hãy chọn mật khẩu khác.');
   var list = nfAll('children');
   if (list.some(function (c) { return str(c.username).toLowerCase() === username; })) {
     throw nfError('Tên đăng nhập này đã được dùng.');
@@ -2838,6 +2855,7 @@ function nfChangeChildPassword(me, body) {
   if (!verifyPassword(child.password, str(body.current))) throw nfError('Mật khẩu hiện tại không đúng.');
   var pass = str(body.password);
   if (pass.length < 6) throw nfError('Mật khẩu mới cần ít nhất 6 ký tự.');
+  if (isRevokedPassword(pass)) throw nfError('Mật khẩu này đã bị vô hiệu hoá. Hãy chọn mật khẩu khác.');
   child.password = createPasswordHash(pass);
   nfPatch('children', child.id, child);
   return { ok: true };
@@ -2849,6 +2867,7 @@ function nfSetChildPassword(me, body) {
   if (!child) throw nfError('Tài khoản con không còn tồn tại.');
   var pass = str(body.password || body.newPassword);
   if (pass.length < 6) throw nfError('Mật khẩu mới cần ít nhất 6 ký tự.');
+  if (isRevokedPassword(pass)) throw nfError('Mật khẩu này đã bị vô hiệu hoá. Hãy chọn mật khẩu khác.');
   child.password = createPasswordHash(pass);
   nfPatch('children', child.id, child);
   return { ok: true };

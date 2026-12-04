@@ -177,7 +177,7 @@ import * as api from './api.js';
   }
 
   function money(n) {
-    return Math.round(Math.abs(Number(n) || 0)).toLocaleString('de-DE') + ' ₫';
+    return Math.round(Math.abs(Number(n) || 0)).toLocaleString('vi-VN') + ' ₫';
   }
   function signedMoney(n, plus) {
     if (n < 0) return '−' + money(n);
@@ -760,12 +760,12 @@ import * as api from './api.js';
         out.push('<span class="req-stamp">Bạn đã đồng ý · ' + (joined ? 'chờ ' + esc(waitingName) : 'chờ ' + esc(waitingName) + ' tham gia') + '</span>');
         out.push(urgentBtn);
         out.push(editBtn);
-        out.push('<button class="btn btn--ghost btn--sm" type="button" data-act="cancel" data-id="' + e.id + '">Huỷ</button>');
+        out.push('<button class="btn btn--danger btn--sm" type="button" data-act="cancel" data-id="' + e.id + '">Huỷ</button>');
       }
     } else if (e.status === 'approved') {
       out.push('<button class="btn btn--buy" type="button" data-act="ask-buy" data-id="' + e.id + '">Đã mua</button>');
       if (canEdit) out.push(editBtn);
-      out.push('<button class="btn btn--ghost btn--sm" type="button" data-act="cancel" data-id="' + e.id + '">Huỷ</button>');
+      out.push('<button class="btn btn--danger btn--sm" type="button" data-act="cancel" data-id="' + e.id + '">Huỷ</button>');
     } else if (e.status === 'purchased') {
       if (e.urgent) {
         if (e.urgentBy !== me) {
@@ -2263,7 +2263,6 @@ import * as api from './api.js';
     if (!m) return emptyState({ icon: 'market', title: 'Chưa có dữ liệu thị trường', text: 'Dữ liệu tham khảo sẽ xuất hiện tại đây khi nguồn bên ngoài được kết nối.' });
     var tabs = [{ id: 'gold', label: 'Vàng' }, { id: 'rates', label: 'Lãi suất' }, { id: 'stocks', label: 'Chứng khoán' }, { id: 'realestate', label: 'Bất động sản' }];
     var html = pageHead('Thị trường', 'Dữ liệu tham khảo, không phải nơi giao dịch.',
-      '<button class="btn btn--secondary" type="button" data-act="simulate-market-stale">' + icon('alert', 17) + 'Mô phỏng dữ liệu cũ</button>' +
       '<button class="btn btn--primary" type="button" data-act="refresh-market">' + icon('refresh', 17) + 'Làm mới</button>');
     html += '<div class="chip-rail" role="group" aria-label="Chọn nhóm dữ liệu thị trường">' + tabs.map(function (t) {
       return '<button class="chip" type="button" data-act="market-tab" data-tab="' + t.id + '" aria-pressed="' + (state.marketTab === t.id ? 'true' : 'false') + '">' + t.label + '</button>';
@@ -2499,7 +2498,7 @@ import * as api from './api.js';
     var body = '<div class="field"><span>Tên của con</span><input class="input" id="fChildName" maxlength="40" placeholder="Ví dụ: Bé An"></div>' +
       '<div class="field"><span>Mô tả / tuổi</span><input class="input" id="fChildRole" maxlength="40" placeholder="Ví dụ: Con gái · 10 tuổi"></div>' +
       '<div class="field"><span>Tên đăng nhập</span><input class="input" id="fChildUsername" maxlength="40" autocomplete="off" placeholder="be-an"></div>' +
-      '<div class="field"><span>Mật khẩu ban đầu</span><input class="input" id="fChildPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"></div>' +
+      '<div class="field"><span>Mật khẩu ban đầu</span><div class="password-wrap"><input class="input" id="fChildPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"><button class="password-eye" type="button" data-password-toggle="fChildPassword" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
       '<div class="field"><span>Email đăng nhập <span class="opt">(không bắt buộc)</span></span><input class="input" id="fChildEmail" type="email" inputmode="email" maxlength="80" placeholder="bean@giadinh.vn"></div>' +
       '<p class="form-note">' + icon('lock', 16) + '<span>Con đăng nhập bằng tên đăng nhập hoặc email. Tài khoản con chỉ nhận dữ liệu của chính con; bố mẹ có thể khoá hoặc đặt lại mật khẩu sau.</span></p>';
     openFeatureSheet('Thêm tài khoản con', 'Tạo không gian riêng cho con trong gia đình.', body,
@@ -2587,9 +2586,9 @@ import * as api from './api.js';
   }
 
   function openChildSelfPasswordForm() {
-    var body = '<div class="field"><span>Mật khẩu hiện tại</span><input class="input" id="fChildCurrentPassword" type="password" maxlength="64" autocomplete="current-password"></div>' +
-      '<div class="field"><span>Mật khẩu mới</span><input class="input" id="fChildSelfNewPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"></div>' +
-      '<div class="field"><span>Nhập lại mật khẩu mới</span><input class="input" id="fChildSelfNewPasswordConfirm" type="password" maxlength="64" autocomplete="new-password"></div>' +
+    var body = '<div class="field"><span>Mật khẩu hiện tại</span><div class="password-wrap"><input class="input" id="fChildCurrentPassword" type="password" maxlength="64" autocomplete="current-password"><button class="password-eye" type="button" data-password-toggle="fChildCurrentPassword" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
+      '<div class="field"><span>Mật khẩu mới</span><div class="password-wrap"><input class="input" id="fChildSelfNewPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"><button class="password-eye" type="button" data-password-toggle="fChildSelfNewPassword" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
+      '<div class="field"><span>Nhập lại mật khẩu mới</span><div class="password-wrap"><input class="input" id="fChildSelfNewPasswordConfirm" type="password" maxlength="64" autocomplete="new-password"><button class="password-eye" type="button" data-password-toggle="fChildSelfNewPasswordConfirm" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
       '<p class="form-note">' + icon('lock', 16) + '<span>Mật khẩu chỉ dùng cho tài khoản con. Bố mẹ vẫn có thể đặt lại nếu con quên.</span></p>';
     openFeatureSheet('Đổi mật khẩu', 'Cập nhật mật khẩu đăng nhập của con.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
@@ -2616,8 +2615,8 @@ import * as api from './api.js';
     if (!child) return;
     state.featureChildId = childId;
     var body = '<div class="detail-summary"><span class="avatar avatar--lg">' + esc(initials(child.name)) + '</span><div><b>' + esc(child.name) + '</b><p>Tên đăng nhập: ' + esc(child.username || '—') + '</p></div></div>' +
-      '<div class="field"><span>Mật khẩu mới</span><input class="input" id="fChildNewPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"></div>' +
-      '<div class="field"><span>Nhập lại mật khẩu</span><input class="input" id="fChildNewPasswordConfirm" type="password" maxlength="64" autocomplete="new-password"></div>' +
+      '<div class="field"><span>Mật khẩu mới</span><div class="password-wrap"><input class="input" id="fChildNewPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"><button class="password-eye" type="button" data-password-toggle="fChildNewPassword" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
+      '<div class="field"><span>Nhập lại mật khẩu</span><div class="password-wrap"><input class="input" id="fChildNewPasswordConfirm" type="password" maxlength="64" autocomplete="new-password"><button class="password-eye" type="button" data-password-toggle="fChildNewPasswordConfirm" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
       '<p class="form-note">' + icon('lock', 16) + '<span>Chỉ bố mẹ đặt lại được mật khẩu. Con có thể đổi mật khẩu của mình trong phần tài khoản.</span></p>';
     openFeatureSheet('Đặt lại mật khẩu', 'Cập nhật mật khẩu đăng nhập cho con.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
@@ -2905,6 +2904,13 @@ import * as api from './api.js';
     else if (view === 'market') content.innerHTML = renderMarket();
     else if (view === 'children') content.innerHTML = renderChildren();
     else content.innerHTML = renderOverview();
+    updateChipRailOverflow();
+  }
+
+  function updateChipRailOverflow() {
+    $$('.chip-rail').forEach(function (rail) {
+      rail.classList.toggle('has-overflow', rail.scrollWidth > rail.clientWidth + 2);
+    });
   }
 
   function go(view) {
@@ -2927,13 +2933,186 @@ import * as api from './api.js';
 
   function openDialog(dialog, focusSelector) {
     if (!dialog) return;
+    dialog.setAttribute('tabindex', '-1');
     if (!dialog.open) dialog.showModal();
     document.body.classList.add('sheet-open');
-    requestAnimationFrame(function () {
-      var target = focusSelector ? $(focusSelector, dialog) : null;
-      if (!target) target = dialog.querySelector('input:not([type=hidden]), textarea, button');
-      if (target) target.focus();
+    dialog.focus({ preventScroll: true });
+  }
+
+  var pickerSelectEl = null;
+  var swallowPickerClick = false;
+
+  function ensureOptionSheet() {
+    if (document.getElementById('optionSheet')) return;
+    var d = document.createElement('dialog');
+    d.className = 'sheet sheet--picker';
+    d.id = 'optionSheet';
+    d.setAttribute('aria-labelledby', 'optionTitle');
+    d.innerHTML = '<div class="sheet-grip" aria-hidden="true"></div>' +
+      '<div class="sheet-head"><div><h2 id="optionTitle">Chọn</h2><p class="sheet-sub" id="optionSub">Chọn một mục bên dưới.</p></div>' +
+      '<button class="btn-icon" type="button" data-close aria-label="Đóng">' + icon('x', 20) + '</button></div>' +
+      '<div class="sheet-body" id="optionBody"></div>';
+    document.body.appendChild(d);
+    d.addEventListener('close', function () { pickerSelectEl = null; });
+  }
+
+  function fieldLabel(el) {
+    var field = el.closest('.field') || el.closest('label');
+    if (!field) return 'Chọn';
+    var node = field.querySelector('span, label, legend');
+    var text = node ? node.textContent : '';
+    if (!text) {
+      for (var i = 0; i < field.childNodes.length; i++) {
+        var child = field.childNodes[i];
+        if (child.nodeType === 3 && child.textContent.trim()) { text = child.textContent; break; }
+      }
+    }
+    return (text || 'Chọn').replace(/\s*\(.*?\)\s*$/, '').trim() || 'Chọn';
+  }
+
+  function openOptionPicker(select) {
+    if (!select) return;
+    ensureOptionSheet();
+    var sheet = document.getElementById('optionSheet');
+    var body = document.getElementById('optionBody');
+    var current = select.value;
+    pickerSelectEl = select;
+      var title = fieldLabel(select);
+    document.getElementById('optionTitle').textContent = title || 'Chọn';
+    function pickerRow(o) {
+      var isSel = o.value === current;
+      return '<button type="button" class="picker-row' + (isSel ? ' is-selected' : '') + '" role="option" aria-selected="' + (isSel ? 'true' : 'false') + '" data-picker-value="' + esc(o.value) + '"' + (o.disabled ? ' disabled' : '') + '>' +
+        '<span>' + esc(o.textContent.trim()) + '</span>' + (isSel ? icon('check', 18) : '') + '</button>';
+    }
+    var rows = [];
+    Array.prototype.forEach.call(select.children, function (node) {
+      if (node.tagName === 'OPTGROUP') {
+        rows.push('<div class="picker-group">' + esc(node.label) + '</div>');
+        Array.prototype.forEach.call(node.children, function (o) {
+          if (o.tagName === 'OPTION') rows.push(pickerRow(o));
+        });
+      } else if (node.tagName === 'OPTION') {
+        rows.push(pickerRow(node));
+      }
     });
+    body.innerHTML = '<div class="picker-list" role="listbox" aria-label="' + esc(title) + '">' + rows.join('') + '</div>';
+    openDialog(sheet, '#optionBody .picker-row.is-selected, #optionBody .picker-row');
+    requestAnimationFrame(function () {
+      var active = body.querySelector('.picker-row.is-selected') || body.querySelector('.picker-row');
+      if (active) active.scrollIntoView({ block: 'center' });
+    });
+  }
+
+  function choosePickerValue(value) {
+    var select = pickerSelectEl;
+    var sheet = document.getElementById('optionSheet');
+    pickerSelectEl = null;
+    if (!select) { if (sheet && sheet.open) sheet.close(); return; }
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    if (sheet && sheet.open) sheet.close();
+  }
+
+  var datePickerInput = null;
+  var datePickerView = null;
+  var datePickerSelected = null;
+  var swallowDateClick = false;
+
+  function isoDateOf(y, m, d) {
+    return y + '-' + String(m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+
+  function parseIsoDate(value) {
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+    if (!match) return null;
+    return { y: Number(match[1]), m: Number(match[2]) - 1, d: Number(match[3]) };
+  }
+
+  function todayParts() {
+    var now = new Date();
+    return { y: now.getFullYear(), m: now.getMonth(), d: now.getDate() };
+  }
+
+  function ensureDateSheet() {
+    if (document.getElementById('dateSheet')) return;
+    var d = document.createElement('dialog');
+    d.className = 'sheet sheet--date';
+    d.id = 'dateSheet';
+    d.setAttribute('aria-labelledby', 'dateTitle');
+    d.innerHTML = '<div class="sheet-grip" aria-hidden="true"></div>' +
+      '<div class="sheet-head"><div><h2 id="dateTitle">Chọn ngày</h2><p class="sheet-sub" id="dateSub">Chọn một ngày trên lịch.</p></div>' +
+      '<button class="btn-icon" type="button" data-close aria-label="Đóng">' + icon('x', 20) + '</button></div>' +
+      '<div class="sheet-body" id="dateBody"><div class="cal">' +
+        '<div class="cal-head">' +
+          '<button class="cal-nav" type="button" data-cal-nav="-1" aria-label="Tháng trước">' + icon('chevron', 18) + '</button>' +
+          '<div class="cal-month"><b id="dateMonthLabel">Tháng 1</b><span id="dateYearLabel">2026</span></div>' +
+          '<button class="cal-nav" type="button" data-cal-nav="1" aria-label="Tháng sau">' + icon('chevron', 18) + '</button>' +
+        '</div>' +
+        '<div class="cal-week" aria-hidden="true"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>' +
+        '<div class="cal-grid" id="dateGrid"></div>' +
+      '</div></div>' +
+      '<div class="sheet-foot">' +
+        '<button class="btn btn--secondary" type="button" data-cal-today>Hôm nay</button>' +
+        '<button class="btn btn--primary" type="button" data-close>Đóng</button>' +
+      '</div>';
+    document.body.appendChild(d);
+    d.addEventListener('close', function () { datePickerInput = null; });
+  }
+
+  function renderDatePicker() {
+    var view = datePickerView;
+    if (!view) return;
+    var monthLabel = document.getElementById('dateMonthLabel');
+    var yearLabel = document.getElementById('dateYearLabel');
+    var grid = document.getElementById('dateGrid');
+    if (!monthLabel || !yearLabel || !grid) return;
+    monthLabel.textContent = 'Tháng ' + (view.m + 1);
+    yearLabel.textContent = String(view.y);
+    var today = todayParts();
+    var todayIso = isoDateOf(today.y, today.m, today.d);
+    var first = new Date(view.y, view.m, 1);
+    var offset = (first.getDay() + 6) % 7;
+    var start = new Date(view.y, view.m, 1 - offset);
+    var html = '';
+    for (var i = 0; i < 42; i++) {
+      var day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      var iso = isoDateOf(day.getFullYear(), day.getMonth(), day.getDate());
+      var isOut = day.getMonth() !== view.m;
+      var cls = 'cal-day' + (isOut ? ' is-out' : '') +
+        (iso === datePickerSelected ? ' is-selected' : '') +
+        (iso === todayIso ? ' is-today' : '');
+      html += '<button type="button" class="' + cls + '" data-cal-date="' + iso + '">' + day.getDate() + '</button>';
+    }
+    grid.innerHTML = html;
+  }
+
+  function openDatePicker(input) {
+    if (!input) return;
+    ensureDateSheet();
+    var parts = parseIsoDate(input.value) || todayParts();
+    datePickerInput = input;
+    datePickerSelected = isoDateOf(parts.y, parts.m, parts.d);
+    datePickerView = { y: parts.y, m: parts.m };
+    document.getElementById('dateTitle').textContent = fieldLabel(input) || 'Chọn ngày';
+    renderDatePicker();
+    openDialog(document.getElementById('dateSheet'), '#dateGrid .cal-day.is-selected');
+  }
+
+  function chooseDate(iso) {
+    var input = datePickerInput;
+    datePickerInput = null;
+    var sheet = document.getElementById('dateSheet');
+    if (sheet && sheet.open) sheet.close();
+    if (!input) return;
+    input.value = iso;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function shiftDatePickerMonth(delta) {
+    if (!datePickerView) return;
+    var total = datePickerView.y * 12 + datePickerView.m + delta;
+    datePickerView = { y: Math.floor(total / 12), m: ((total % 12) + 12) % 12 };
+    renderDatePicker();
   }
 
   function closeDialog(dialog) {
@@ -3152,7 +3331,7 @@ import * as api from './api.js';
 
     var actions = actionButtons(e);
     $('#detailActions').innerHTML = actions || '<button class="btn btn--secondary btn--block" type="button" data-close>Đóng</button>';
-    openDialog(sheet, '#detailBody [data-act], #detailBody button');
+    openDialog(sheet, '#detailActions [data-act]');
   }
 
   function openPurchase(id, urgentMode) {
@@ -3384,7 +3563,9 @@ import * as api from './api.js';
       '<div class="field"><label for="accName">Tên hiển thị</label>' +
       '<input class="input" id="accName" value="' + esc(me.name || '') + '" maxlength="24" autocomplete="off"></div>' +
       '<div class="field"><label for="accRole">Vai trò <span class="opt">(không bắt buộc)</span></label>' +
-      '<input class="input" id="accRole" value="' + esc(me.role || '') + '" maxlength="16" placeholder="Ví dụ: Chồng, Vợ" autocomplete="off"></div>' +
+      '<select class="input" id="accRole">' + (me.role && ['Chồng', 'Vợ', 'Con', 'Khác'].indexOf(me.role) === -1 ? '<option value="' + esc(me.role) + '" selected>' + esc(me.role) + '</option>' : '') + '<option value="">Chọn vai trò</option>' +
+      ['Chồng', 'Vợ', 'Con', 'Khác'].map(function (role) { return '<option value="' + role + '"' + (me.role === role ? ' selected' : '') + '>' + role + '</option>'; }).join('') +
+      '</select></div>' +
       '<button class="btn btn--primary btn--block" type="button" data-act="save-name">' + icon('check', 17) + 'Lưu thay đổi</button>' +
       '<p class="block-label" style="margin-top:22px">Thành viên sổ</p>' +
       '<div style="display:flex;flex-direction:column;gap:12px">' + rows + '</div>' +
@@ -3908,8 +4089,8 @@ import * as api from './api.js';
     if (fields) fields.hidden = true;
     if (done) done.hidden = false;
     if (title) title.textContent = 'Kiểm tra email';
-    if (sub) sub.textContent = 'Liên kết đặt lại mật khẩu đã được gửi đến đúng tài khoản.';
-    if (text) text.innerHTML = 'Liên kết đặt lại mật khẩu của tài khoản <b>' + esc(member.name) + '</b> đã được gửi đến <b>' + esc(member.email) + '</b>.';
+    if (sub) sub.textContent = 'Nếu email thuộc một tài khoản trong sổ, liên kết đặt lại sẽ được gửi đến đó.';
+    if (text) text.textContent = 'Hãy kiểm tra hộp thư đến và thư rác. Nếu không nhận được email, hãy kiểm tra địa chỉ hoặc thử lại sau.';
     if (email) email.setAttribute('aria-invalid', 'false');
     if (err) {
       err.hidden = true;
@@ -5036,6 +5217,11 @@ import * as api from './api.js';
     return (pct > 0 ? '+' : '') + pct + '%';
   }
 
+  function compareColor(current, prev, lowerIsGood) {
+    if (current === prev) return 'is-neutral';
+    return ((lowerIsGood ? current < prev : current > prev) ? 'is-income' : 'is-expense');
+  }
+
   function breakdownRows(map, kind) {
     return Object.keys(map).map(function (id) {
       var meta = categoryMeta(id, kind);
@@ -5129,9 +5315,10 @@ import * as api from './api.js';
       var label = 'T' + Number(parts[1]) + '/' + parts[0].slice(2);
       return '<div class="trend-row"><span class="trend-label">' + label + '</span>' +
         '<div class="trend-bars">' +
-        '<span class="trend-bar is-in" style="width:' + (d.income ? Math.max(2, Math.round(d.income / max * 100)) : 0) + '%"></span>' +
-        '<span class="trend-bar is-out" style="width:' + (d.spend ? Math.max(2, Math.round(d.spend / max * 100)) : 0) + '%"></span>' +
-        '</div><span class="trend-values"><b class="is-income">' + shortMoney(d.income) + '</b><b class="is-expense">' + shortMoney(d.spend) + '</b></span></div>';
+        (d.income ? '<span class="trend-bar is-in" style="width:' + Math.max(2, Math.round(d.income / max * 100)) + '%"></span>' : '') +
+        (d.spend ? '<span class="trend-bar is-out" style="width:' + Math.max(2, Math.round(d.spend / max * 100)) + '%"></span>' : '') +
+        '</div><span class="trend-values">' + (d.income ? '<b class="is-income">' + shortMoney(d.income) + '</b>' : '') +
+        (d.spend ? '<b class="is-expense">' + shortMoney(d.spend) + '</b>' : '') + '</span></div>';
     }).join('');
 
     return '<div class="section"><div class="section-head"><h2 class="section-title">Xu hướng 6 tháng</h2>' +
@@ -5235,7 +5422,7 @@ import * as api from './api.js';
       '<div class="report-compare-row"><span>Thu nhập</span><b>' + money(prev.realIn) + ' → ' + money(t.realIn) + '</b><em class="' +
         (t.realIn >= prev.realIn ? 'is-income' : 'is-expense') + '">' + deltaText(t.realIn, prev.realIn) + '</em></div>' +
       '<div class="report-compare-row"><span>Chi tiêu</span><b>' + money(prev.spend) + ' → ' + money(t.spend) + '</b><em class="' +
-        (t.spend <= prev.spend ? 'is-income' : 'is-expense') + '">' + deltaText(t.spend, prev.spend) + '</em></div>' +
+        compareColor(t.spend, prev.spend, true) + '">' + deltaText(t.spend, prev.spend) + '</em></div>' +
       '<div class="report-compare-row"><span>Chênh lệch</span><b>' + signedMoney(prevDiff) + ' → ' + signedMoney(diff) + '</b><em class="' +
         (diff >= prevDiff ? 'is-income' : 'is-expense') + '">' + deltaText(diff, prevDiff) + '</em></div>' +
       '</div>';
@@ -5282,10 +5469,10 @@ import * as api from './api.js';
     wrap.innerHTML = EXPENSE_CATEGORIES.filter(function (c) { return c.group === 'spend'; }).map(function (c) {
       return '<label class="budget-edit-row"><span class="budget-edit-name">' +
         '<span class="cat-dot" style="background:' + c.color + '"></span>' + esc(c.label) + '</span>' +
-        '<input class="input budget-input" data-cat="' + c.id + '" inputmode="numeric" autocomplete="off" ' +
-        'value="' + (map[c.id] ? Number(map[c.id]).toLocaleString('de-DE') : '') + '" placeholder="0"></label>';
+        '<span class="budget-input-wrap"><input class="input budget-input" data-cat="' + c.id + '" inputmode="numeric" autocomplete="off" ' +
+        'value="' + (map[c.id] ? Number(map[c.id]).toLocaleString('vi-VN') : '') + '" placeholder="0"><span class="amount-unit" aria-hidden="true">₫</span></span></label>';
     }).join('');
-    openDialog($('#budgetSheet'), '#budgetRows .budget-input');
+    openDialog($('#budgetSheet'), '[data-close]');
   }
 
   function saveBudgetsFromForm() {
@@ -5478,7 +5665,6 @@ import * as api from './api.js';
         if (!email || !pass) {
           alertBox.textContent = 'Vui lòng nhập email và mật khẩu.';
           alertBox.hidden = false;
-          (email ? $('#loginPass') : $('#loginEmail')).focus();
           return;
         }
         btn.disabled = true;
@@ -5489,8 +5675,6 @@ import * as api from './api.js';
         } catch (err) {
           alertBox.textContent = (err && err.message) || 'Email hoặc mật khẩu không đúng.';
           alertBox.hidden = false;
-          $('#loginPass').focus();
-          $('#loginPass').select();
         } finally {
           btn.disabled = false;
           btn.innerHTML = 'Đăng nhập';
@@ -5557,7 +5741,7 @@ import * as api from './api.js';
       budgetRows.addEventListener('input', function (ev) {
         if (!ev.target || !ev.target.classList.contains('budget-input')) return;
         var digits = ev.target.value.replace(/[^\d]/g, '');
-        ev.target.value = digits ? Number(digits).toLocaleString('de-DE') : '';
+        ev.target.value = digits ? Number(digits).toLocaleString('vi-VN') : '';
       });
     }
 
@@ -5565,7 +5749,7 @@ import * as api from './api.js';
     if (incAmount) {
       incAmount.addEventListener('input', function () {
         var digits = this.value.replace(/[^\d]/g, '');
-        this.value = digits ? Number(digits).toLocaleString('de-DE') : '';
+        this.value = digits ? Number(digits).toLocaleString('vi-VN') : '';
         this.setAttribute('aria-invalid', 'false');
         var f = this.closest('.amount-field');
         if (f) f.classList.remove('is-error');
@@ -5576,7 +5760,7 @@ import * as api from './api.js';
     if (expAmount) {
       expAmount.addEventListener('input', function () {
         var digits = this.value.replace(/[^\d]/g, '');
-        this.value = digits ? Number(digits).toLocaleString('de-DE') : '';
+        this.value = digits ? Number(digits).toLocaleString('vi-VN') : '';
         this.setAttribute('aria-invalid', 'false');
         var f = this.closest('.amount-field');
         if (f) f.classList.remove('is-error');
@@ -5588,7 +5772,7 @@ import * as api from './api.js';
       if (!el) return;
       el.addEventListener('input', function () {
         var digits = this.value.replace(/[^\d]/g, '');
-        this.value = digits ? Number(digits).toLocaleString('de-DE') : '';
+        this.value = digits ? Number(digits).toLocaleString('vi-VN') : '';
         this.setAttribute('aria-invalid', 'false');
         var err = sel === '#loanAmount' ? $('#loanAmountErr')
           : (sel === '#loanPayAmount' ? $('#loanPayAmountErr') : $('#loanInterestAmountErr'));
@@ -5641,7 +5825,7 @@ import * as api from './api.js';
           if (state.view !== 'income' && state.view !== 'expenses') return;
           state.filters[state.view].q = ev.target.value;
         }
-        var pos = ev.target.selectionStart || 0;
+      var pos = ev.target.selectionStart || 0;
         var targetId = isAssetSearch ? 'assetSearchInput' : 'searchInput';
         if (state.searchTimer) clearTimeout(state.searchTimer);
         state.searchTimer = setTimeout(function () {
@@ -5659,7 +5843,7 @@ import * as api from './api.js';
     document.addEventListener('input', function (ev) {
       if (!ev.target || featureMoneyIds.indexOf(ev.target.id) === -1) return;
       var digits = ev.target.value.replace(/[^\d]/g, '');
-      ev.target.value = digits ? Number(digits).toLocaleString('de-DE') : '';
+      ev.target.value = digits ? Number(digits).toLocaleString('vi-VN') : '';
     });
     document.addEventListener('change', function (ev) {
       if (ev.target && ev.target.id === 'fAllowExpiry') {
@@ -5674,11 +5858,104 @@ import * as api from './api.js';
       });
     }
 
+    function selectTarget(ev) {
+      var t = ev.target;
+      return (t && t.closest) ? t.closest('select.input') : null;
+    }
+    function dateTarget(ev) {
+      var t = ev.target;
+      return (t && t.closest) ? t.closest('input[type="date"].input') : null;
+    }
+    var pickerTouchTarget = null;
+    var dateTouchTarget = null;
+    document.addEventListener('touchstart', function (ev) {
+      if (state.busy) return;
+      var date = dateTarget(ev);
+      if (date) { ev.preventDefault(); dateTouchTarget = date; return; }
+      var select = selectTarget(ev);
+      if (!select || select.disabled) return;
+      ev.preventDefault();
+      pickerTouchTarget = select;
+    }, { capture: true, passive: false });
+    document.addEventListener('touchend', function () {
+      var date = dateTouchTarget;
+      var select = pickerTouchTarget;
+      dateTouchTarget = null;
+      pickerTouchTarget = null;
+      if (date) {
+        openDatePicker(date);
+        swallowDateClick = true;
+        setTimeout(function () { swallowDateClick = false; }, 300);
+        return;
+      }
+      if (!select) return;
+      openOptionPicker(select);
+      swallowPickerClick = true;
+      setTimeout(function () { swallowPickerClick = false; }, 300);
+    }, true);
+    document.addEventListener('mousedown', function (ev) {
+      if (state.busy) return;
+      var date = dateTarget(ev);
+      if (date) { ev.preventDefault(); return; }
+      var select = selectTarget(ev);
+      if (!select || select.disabled) return;
+      ev.preventDefault();
+    }, true);
+    document.addEventListener('keydown', function (ev) {
+      if (state.busy) return;
+      var date = dateTarget(ev);
+      if (date && (ev.key === 'Enter' || ev.key === ' ')) {
+        ev.preventDefault();
+        openDatePicker(date);
+        return;
+      }
+      var select = selectTarget(ev);
+      if (!select || select.disabled) return;
+      if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        openOptionPicker(select);
+      }
+    }, true);
+
     document.addEventListener('click', function (ev) {
       if (state.busy) return;
+      var date = dateTarget(ev);
+      if (date) { ev.preventDefault(); openDatePicker(date); return; }
+      var select = selectTarget(ev);
+      if (select) { ev.preventDefault(); openOptionPicker(select); return; }
+      var calDay = ev.target.closest('.cal-day');
+      if (calDay) {
+        if (!swallowDateClick) chooseDate(calDay.getAttribute('data-cal-date'));
+        return;
+      }
+      var calNav = ev.target.closest('[data-cal-nav]');
+      if (calNav) { shiftDatePickerMonth(Number(calNav.getAttribute('data-cal-nav'))); return; }
+      var calToday = ev.target.closest('[data-cal-today]');
+      if (calToday) {
+        var tp = todayParts();
+        chooseDate(isoDateOf(tp.y, tp.m, tp.d));
+        return;
+      }
+      var pickerRow = ev.target.closest('.picker-row');
+      if (pickerRow) {
+        if (!swallowPickerClick) choosePickerValue(pickerRow.getAttribute('data-picker-value'));
+        return;
+      }
       if (ev.target.closest('[data-close]')) {
         var d = ev.target.closest('dialog');
         if (d) d.close();
+        return;
+      }
+      var passwordToggle = ev.target.closest('[data-password-toggle]');
+      if (passwordToggle) {
+        var passwordInput = document.getElementById(passwordToggle.getAttribute('data-password-toggle'));
+        if (passwordInput) {
+          var revealPassword = passwordInput.type === 'password';
+          passwordInput.type = revealPassword ? 'text' : 'password';
+          passwordToggle.setAttribute('aria-pressed', revealPassword ? 'true' : 'false');
+          passwordToggle.setAttribute('aria-label', revealPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+          passwordToggle.textContent = revealPassword ? 'Ẩn' : 'Hiện';
+        }
         return;
       }
 
@@ -6211,12 +6488,16 @@ import * as api from './api.js';
 
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && state.loggedIn) checkForChanges(false);
-      else if (state.balanceVisible) setBalanceVisible(false);
+      else {
+        if (state.balanceVisible) setBalanceVisible(false);
+        if (state.assetsVisible) setAssetsVisible(false);
+      }
     });
 
     window.addEventListener('focus', function () {
       if (state.loggedIn) checkForChanges(false);
     });
+    window.addEventListener('resize', updateChipRailOverflow, { passive: true });
 
     if (!api.isConfigured()) {
       showLogin();

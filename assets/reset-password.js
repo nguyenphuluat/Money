@@ -60,7 +60,7 @@
     if (resetTitle) resetTitle.textContent = 'Liên kết không hợp lệ';
     if (resetSub) resetSub.textContent = 'Liên kết đã hết hạn hoặc đã được sử dụng.';
     if (resetLoginLink) resetLoginLink.textContent = 'Quay lại đăng nhập';
-    if (resetTitle) resetTitle.focus();
+    if (resetTitle) resetTitle.focus({ preventScroll: true });
   }
 
   function showSuccess() {

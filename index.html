@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <link rel="manifest" href="manifest.json">
   <meta name="mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="assets/app.min.css?v=20261204k">
+<link rel="stylesheet" href="assets/app.min.css?v=20261205a">
 </head>
 <body>
 
@@ -37,7 +37,8 @@
         </div>
         <div class="field">
           <label for="loginPass">Mật khẩu</label>
-          <input class="input" id="loginPass" type="password" placeholder="••••••" autocomplete="current-password">
+          <input class="input" id="loginPass" type="password" autocomplete="current-password">
+          <button class="password-toggle-inline" type="button" data-password-toggle="loginPass" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện mật khẩu</button>
         </div>
         <div class="form-alert" id="loginAlert" role="alert" hidden>
           <svg class="od-icon" style="--od-icon-size:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4 3.2 20h17.6L12 4Z"/><path d="M12 10.4v4.6"/><path d="M12 17.9v.1"/></svg>
@@ -49,10 +50,6 @@
         </div>
       </form>
 
-      <p class="login-hint">
-        Sổ dùng chung cho hai người. Tài khoản nằm trong tab <b>members</b> của Google Sheet:
-        mở Sheet để xem tên đăng nhập và đổi mật khẩu ở cột <b>password</b>.
-      </p>
     </main>
   </div>
 
@@ -635,6 +632,8 @@
   <noscript>
     <p style="padding:24px;font-family:sans-serif">Trang này cần JavaScript để chạy prototype. Hãy mở bằng trình duyệt có bật JavaScript.</p>
   </noscript>
-<script type="module" src="assets/app.min.js?v=20261204k"></script>
+<script type="module" src="assets/app.min.js?v=20261205a"></script>
 </body>
 </html>
+
+\r\n

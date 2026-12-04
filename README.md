@@ -98,7 +98,7 @@ Dung lượng một lần mở đầu (không tính Google Fonts, icon cài PWA)
 ### 1. Tạo Google Sheet
 
 1. Vào <https://sheets.google.com> → tạo bảng tính mới, đặt tên "Sổ Chi Tiêu".
-2. Không cần tạo tab — script sẽ tự tạo `members`, `incomes`, `expenses`, `loans`, `loanPayments`, `loanInterests`, `budgets`.
+2. Không cần tạo tab — script sẽ tự tạo các tab dữ liệu, gồm `members`, `incomes`, `expenses`, `loans`, `loanPayments`, `loanInterests`, `budgets`, `assets`, `assetTrades`, `children`, `allowances`, `childRequests`, `contributions` và `appState`.
 
 ### 2. Dán backend
 
@@ -138,18 +138,20 @@ cd F:\Tools\Money
 npx serve . -l 4173
 ```
 
-Mở `http://localhost:4173`. Lần chạy đầu script tự tạo các tab và 2 tài khoản:
+Mở `http://localhost:4173`. Lần chạy đầu script tự tạo các tab dữ liệu. Thêm hai thành viên vào tab `members`, để trống `password`:
 
-| Đăng nhập | Mật khẩu |
-|---|---|
-| `ongluatlangvang@gmail.com` | `luat123` |
-| `thuonglt1210@gmail.com` | `thuong123` |
+| id | login (email) | name | role | password | order |
+|---|---|---|---|---|---|
+| `parent1` | email người thứ nhất | Tên hiển thị | Chồng/Vợ | *(để trống)* | 1 |
+| `parent2` | email người thứ hai | Tên hiển thị | Chồng/Vợ | *(để trống)* | 2 |
 
-### 6. Đổi mật khẩu
+Sau đó dùng **Quên mật khẩu** trên trang đăng nhập để mỗi thành viên tự đặt mật khẩu qua liên kết gửi đến email. Backend không tạo tài khoản hoặc mật khẩu mặc định.
 
-Dùng **Quên mật khẩu** ở trang đăng nhập để nhận liên kết đặt lại; cách này không cần mở Sheet. Cột `password` trong tab `members` giờ lưu **hash**, không sửa tay.
+### 6. Tài khoản và mật khẩu
 
-> **Không đổi cột `id`** (`luat`, `thuong`) sau khi đã có dữ liệu — mọi khoản thu/chi tham chiếu theo id này. Cột `login` thì đổi thoải mái.
+Cột `password` trong tab `members` lưu hash, không sửa tay. Thành viên mới cần có email hợp lệ; sau khi thêm hàng vào Sheet, họ đặt mật khẩu qua **Quên mật khẩu**.
+
+> **Không đổi cột `id`** sau khi đã có dữ liệu — các khoản thu/chi tham chiếu theo id này. Cột `login` thì đổi thoải mái.
 
 ### 7. Đưa lên GitHub Pages
 
@@ -165,10 +167,10 @@ Không cần cấu hình domain gì thêm — Apps Script không kiểm tra orig
 
 | id | login | name | role | password (hash) | order |
 |---|---|---|---|---|---|
-| luat | ongluatlangvang@gmail.com | Luật | Chồng | `v1$...` | 1 |
-| thuong | thuonglt1210@gmail.com | Thương | Vợ | `v1$...` | 2 |
+| user1 | email-nguoi-dung | Tên hiển thị | Chồng/Vợ | *(để trống khi tạo)* | 1 |
+| user2 | email-nguoi-dung | Tên hiển thị | Chồng/Vợ | *(để trống khi tạo)* | 2 |
 
-Mật khẩu mặc định ban đầu là `luat123` / `thuong123`; sau lần chạy đầu script tự đổi cột `password` thành hash. Nên đặt lại mật khẩu ngay sau khi cài.
+Không dùng mật khẩu mặc định. Các mật khẩu mặc định từng được công khai đã bị vô hiệu hoá; người dùng cần đặt mật khẩu mới qua email.
 
 **incomes**: `id, amount, date, member, note, createdBy, createdAt, category, loanId`
 
