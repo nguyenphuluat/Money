@@ -1832,14 +1832,87 @@ import * as api from './api.js';
     }).join('');
   }
 
+
+  var ASSET_UNITS = {
+    gold: ['lượng', 'chỉ', 'gram'],
+    realestate: ['căn', 'm²'],
+    stock: ['cổ phần'],
+    fund: ['CCQ'],
+    saving: ['khoản', 'sổ'],
+    crypto: ['BTC', 'ETH', 'coin'],
+    vehicle: ['xe', 'chiếc'],
+    other: ['đơn vị', 'món']
+  };
+
+  function ownerOptions(selected) {
+    var list = ['Cả hai'];
+    state.members.forEach(function (m) { if (list.indexOf(m.name) === -1) list.push(m.name); });
+    if (list.indexOf('Con') === -1) list.push('Con');
+    if (selected && list.indexOf(selected) === -1) list.unshift(selected);
+    var current = selected || 'Cả hai';
+    return list.map(function (name) {
+      return '<option value="' + esc(name) + '"' + (name === current ? ' selected' : '') + '>' + esc(name) + '</option>';
+    }).join('');
+  }
+
+  function unitOptions(type, selected) {
+    var list = (ASSET_UNITS[type] || ASSET_UNITS.other).slice();
+    var current = selected || list[0];
+    if (list.indexOf(current) === -1) list.push(current);
+    return list.map(function (unit) {
+      return '<option value="' + esc(unit) + '"' + (unit === current ? ' selected' : '') + '>' + esc(unit) + '</option>';
+    }).join('');
+  }
+
+  var ASSET_PLACES = ['Két tại nhà', 'Ngân hàng', 'Sàn chứng khoán', 'Công ty quản lý quỹ', 'Ví lạnh', 'Gửi xe'];
+
+  function placeOptions(selected) {
+    var isCustom = !!selected && ASSET_PLACES.indexOf(selected) === -1;
+    var html = '<option value=""' + (!selected ? ' selected' : '') + '>— Chọn nơi giữ —</option>';
+    html += ASSET_PLACES.map(function (place) {
+      return '<option value="' + esc(place) + '"' + (place === selected ? ' selected' : '') + '>' + esc(place) + '</option>';
+    }).join('');
+    html += '<option value="__custom"' + (isCustom ? ' selected' : '') + '>Khác…</option>';
+    return html;
+  }
+
+  function assetPlaceValue() {
+    var value = fieldValue('fAssetPlace');
+    if (value === '__custom') return fieldValue('fAssetPlaceCustom').trim();
+    return value.trim();
+  }
+
+  function wireAssetForm() {
+    var typeEl = $('#fAssetType');
+    if (typeEl) {
+      typeEl.addEventListener('change', function () {
+        var unitEl = $('#fAssetUnit');
+        if (unitEl) unitEl.innerHTML = unitOptions(typeEl.value, '');
+      });
+    }
+    var placeEl = $('#fAssetPlace');
+    var wrap = $('#fAssetPlaceCustomWrap');
+    if (placeEl) {
+      var syncPlace = function () {
+        if (wrap) wrap.hidden = placeEl.value !== '__custom';
+        if (placeEl.value === '__custom') {
+          var custom = $('#fAssetPlaceCustom');
+          if (custom) custom.focus();
+        }
+      };
+      placeEl.addEventListener('change', syncPlace);
+      if (wrap) wrap.hidden = placeEl.value !== '__custom';
+    }
+  }
+
   function openAssetForm() {
     var today = dateInputValue(new Date().toISOString());
     var body = '<div class="form-grid">' +
       '<label class="field"><span>Tên tài sản</span><input class="input" id="fAssetName" maxlength="80" placeholder="Ví dụ: Vàng SJC, FPT, căn hộ…"></label>' +
       '<label class="field"><span>Loại</span><select class="input" id="fAssetType">' + assetTypeOptions('gold') + '</select></label>' +
       '<label class="field"><span>Mã / ký hiệu <span class="opt">(không bắt buộc)</span></span><input class="input" id="fAssetSymbol" maxlength="20" placeholder="SJC, FPT, VHM…"></label>' +
-      '<label class="field"><span>Người đứng tên</span><input class="input" id="fAssetOwner" maxlength="40" placeholder="Cả hai" value="Cả hai"></label>' +
-      '<label class="field"><span>Đơn vị</span><input class="input" id="fAssetUnit" maxlength="20" placeholder="lượng, cổ phần, m², căn…" value="lượng"></label>' +
+      '<label class="field"><span>Người đứng tên</span><select class="input" id="fAssetOwner">' + ownerOptions('Cả hai') + '</select></label>' +
+      '<label class="field"><span>Đơn vị</span><select class="input" id="fAssetUnit">' + unitOptions('gold', 'lượng') + '</select></label>' +
       '<label class="field"><span>Số lượng</span><input class="input" id="fAssetQty" inputmode="decimal" placeholder="1"></label>' +
       '<label class="field"><span>Giá hiện tại / đơn vị</span><input class="input" id="fAssetPrice" inputmode="numeric" placeholder="0"></label>' +
       '<label class="field"><span>Phí mua</span><input class="input" id="fAssetFee" inputmode="numeric" placeholder="0"></label>' +
@@ -1849,12 +1922,14 @@ import * as api from './api.js';
       '<option value="fund">Quỹ chung — cần cả hai duyệt</option>' +
       '<option value="outside">Tiền ngoài sổ — không đổi số dư</option>' +
       '<option value="gift">Được tặng / có sẵn — không đổi số dư</option></select></label>' +
-      '<label class="field"><span>Nơi giữ</span><input class="input" id="fAssetPlace" maxlength="60" placeholder="Két, ngân hàng, sàn…"></label>' +
+      '<label class="field"><span>Nơi giữ</span><select class="input" id="fAssetPlace">' + placeOptions('') + '</select></label>' +
+      '<label class="field" id="fAssetPlaceCustomWrap" hidden><span>Nơi giữ cụ thể</span><input class="input" id="fAssetPlaceCustom" maxlength="60" placeholder="Ví dụ: Két phòng ngủ"></label>' +
       '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fAssetNote" maxlength="160" placeholder="Mục đích, ngày mua, người tặng…"></label>' +
       '</div><p class="form-note">' + icon('info', 16) + '<span>Nếu chọn quỹ chung, tài sản chỉ được tính sau khi cả hai duyệt và xác nhận đã mua. Tiền ngoài sổ và được tặng không làm đổi số dư.</span></p>';
     openFeatureSheet('Thêm tài sản', 'Ghi nhận tài sản đang sở hữu hoặc tạo yêu cầu mua.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
       '<button class="btn btn--primary" type="button" data-act="save-asset">' + icon('check', 17) + 'Lưu tài sản</button>', 'asset-form');
+    wireAssetForm();
   }
 
   function saveAssetFromForm(btn) {
@@ -1864,7 +1939,7 @@ import * as api from './api.js';
       unit: fieldValue('fAssetUnit').trim() || 'đơn vị', quantity: Number(fieldValue('fAssetQty').replace(',', '.')) || 0,
       price: fieldNumber('fAssetPrice'), fee: fieldNumber('fAssetFee'), date: fieldValue('fAssetDate'),
       person: fieldValue('fAssetPerson'), source: fieldValue('fAssetSource'),
-      place: fieldValue('fAssetPlace').trim(), note: fieldValue('fAssetNote').trim()
+      place: assetPlaceValue(), note: fieldValue('fAssetNote').trim()
     };
     if (!values.name) { fieldValue('fAssetName'); toast('Nhập tên tài sản.', true); return; }
     if (values.quantity <= 0) { toast('Nhập số lượng lớn hơn 0.', true); return; }
@@ -1888,20 +1963,22 @@ import * as api from './api.js';
       '<label class="field"><span>Tên tài sản</span><input class="input" id="fAssetName" maxlength="80" value="' + esc(asset.name) + '"></label>' +
       '<label class="field"><span>Loại</span><select class="input" id="fAssetType">' + assetTypeOptions(asset.type) + '</select></label>' +
       '<label class="field"><span>Mã / ký hiệu</span><input class="input" id="fAssetSymbol" maxlength="20" value="' + esc(asset.symbol || '') + '"></label>' +
-      '<label class="field"><span>Người đứng tên</span><input class="input" id="fAssetOwner" maxlength="40" value="' + esc(asset.owner || '') + '"></label>' +
-      '<label class="field"><span>Đơn vị</span><input class="input" id="fAssetUnit" maxlength="20" value="' + esc(asset.unit || '') + '"></label>' +
-      '<label class="field"><span>Nơi giữ</span><input class="input" id="fAssetPlace" maxlength="60" value="' + esc(asset.place || '') + '"></label>' +
+      '<label class="field"><span>Người đứng tên</span><select class="input" id="fAssetOwner">' + ownerOptions(asset.owner || 'Cả hai') + '</select></label>' +
+      '<label class="field"><span>Đơn vị</span><select class="input" id="fAssetUnit">' + unitOptions(asset.type, asset.unit || '') + '</select></label>' +
+      '<label class="field"><span>Nơi giữ</span><select class="input" id="fAssetPlace">' + placeOptions(asset.place || '') + '</select></label>' +
+      '<label class="field" id="fAssetPlaceCustomWrap" hidden><span>Nơi giữ cụ thể</span><input class="input" id="fAssetPlaceCustom" maxlength="60" value="' + esc(asset.place || '') + '"></label>' +
       '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fAssetNote" maxlength="160" value="' + esc(asset.note || '') + '"></label></div>';
     openFeatureSheet('Sửa tài sản', 'Cập nhật thông tin nhận diện của tài sản.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
       '<button class="btn btn--primary" type="button" data-act="save-asset-edit">' + icon('check', 17) + 'Lưu thay đổi</button>', 'asset-edit-form');
+    wireAssetForm();
   }
 
   function saveAssetEditFromForm(btn) {
     var values = {
       id: state.featureId, name: fieldValue('fAssetName').trim(), type: fieldValue('fAssetType'),
       symbol: fieldValue('fAssetSymbol').trim(), owner: fieldValue('fAssetOwner').trim(),
-      unit: fieldValue('fAssetUnit').trim(), place: fieldValue('fAssetPlace').trim(),
+      unit: fieldValue('fAssetUnit').trim(), place: assetPlaceValue(),
       note: fieldValue('fAssetNote').trim()
     };
     if (!values.name) { toast('Nhập tên tài sản.', true); return; }
