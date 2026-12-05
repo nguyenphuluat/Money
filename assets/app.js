@@ -3437,7 +3437,10 @@ import * as api from './api.js';
       '<button class="btn-icon" type="button" data-close aria-label="Đóng">' + icon('x', 20) + '</button></div>' +
       '<div class="sheet-body" id="optionBody"></div>';
     document.body.appendChild(d);
-    d.addEventListener('close', function () { pickerSelectEl = null; });
+    d.addEventListener('close', function () {
+      pickerSelectEl = null;
+      if (!$$('dialog.sheet[open]').length) document.body.classList.remove('sheet-open');
+    });
   }
 
   function fieldLabel(el) {
@@ -3540,7 +3543,10 @@ import * as api from './api.js';
         '<button class="btn btn--primary" type="button" data-close>Đóng</button>' +
       '</div>';
     document.body.appendChild(d);
-    d.addEventListener('close', function () { datePickerInput = null; });
+    d.addEventListener('close', function () {
+      datePickerInput = null;
+      if (!$$('dialog.sheet[open]').length) document.body.classList.remove('sheet-open');
+    });
   }
 
   function renderDatePicker() {
@@ -6234,6 +6240,12 @@ import * as api from './api.js';
   }
 
   function bindEvents() {
+    document.addEventListener('close', function (ev) {
+      var t = ev.target;
+      if (t && t.tagName === 'DIALOG' && !$$('dialog.sheet[open]').length) {
+        document.body.classList.remove('sheet-open');
+      }
+    }, true);
     $$('dialog.sheet').forEach(function (d) {
       d.addEventListener('click', function (ev) {
         if (state.busy) return;
