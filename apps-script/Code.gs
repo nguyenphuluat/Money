@@ -741,10 +741,19 @@ function isoValue(v) {
 
 function dayValue(v) {
   if (!v) return '';
+  var tz = Session.getScriptTimeZone();
   if (v instanceof Date) {
-    return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    if (isNaN(v.getTime())) return '';
+    return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
   }
-  return String(v).slice(0, 10);
+  var s = String(v).trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  var iso = s.match(/^(\d{4})-(\d{2})-(\d{2})T/);
+  if (iso) return iso[1] + '-' + iso[2] + '-' + iso[3];
+  var d = new Date(s);
+  if (!isNaN(d.getTime())) return Utilities.formatDate(d, tz, 'yyyy-MM-dd');
+  return s.slice(0, 10);
 }
 
 function validDay(v) {
@@ -2270,7 +2279,15 @@ function nfDeleteWatchlistItem(me, body) {
 function nfParentExtras() {
   nfEnsurePeriodic();
   return {
-    assets: nfAll('assets'),
+    assets: nfAll('assets').map(function (a) {
+      var copy = Object.assign({}, a);
+      copy.startDate = a.startDate ? dayValue(a.startDate) : '';
+      copy.priceDate = a.priceDate ? dayValue(a.priceDate) : '';
+      copy.priceHistory = (a.priceHistory || []).map(function (p) {
+        return { date: dayValue(p && p.date), price: num(p && p.price) };
+      });
+      return copy;
+    }),
     assetTrades: nfAll('assetTrades'),
     children: nfAll('children').map(nfPublicChild),
     allowances: nfAll('allowances'),
