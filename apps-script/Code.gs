@@ -1059,23 +1059,34 @@ function doUpdateExpense(me, body) {
   if (!row) throw new Error('Yêu cầu không còn tồn tại.');
   if (str(row.loanId)) throw new Error('Khoản này thuộc sổ vay, sửa trong tab Vay nợ.');
   if (isAutoExpenseCategory(row.category)) throw new Error('Khoản này thuộc sổ vay, sửa trong tab Vay nợ.');
-  if (str(row.requester) !== me.id) throw new Error('Chỉ người gửi mới sửa được yêu cầu.');
-
   var status = str(row.status);
   if (['pending', 'approved', 'purchased'].indexOf(status) === -1) {
     throw new Error('Yêu cầu này không sửa được nữa.');
   }
 
-  var patch = {
-    title: safeText(str(body.title).trim()).slice(0, 80),
-    amount: cleanAmount(body.amount),
-    category: manualExpenseCategory(body.category),
-    reason: safeText(str(body.reason).trim()).slice(0, 300)
-  };
-  if (!patch.title) throw new Error('Nhập tên món cần mua.');
-  if (!patch.reason) throw new Error('Nhập lý do mua.');
+  var isRequester = str(row.requester) === me.id;
+  if (!isRequester) {
+    if (status !== 'purchased' || body.paymentMethod === undefined) {
+      throw new Error('Chỉ người gửi mới sửa được yêu cầu.');
+    }
+    if (str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
+      throw new Error('Khoản này gắn với tài sản hoặc yêu cầu của con, không đổi cách thanh toán tại đây.');
+    }
+  }
 
-  if (status === 'approved') {
+  var patch = {};
+  if (isRequester) {
+    patch = {
+      title: safeText(str(body.title).trim()).slice(0, 80),
+      amount: cleanAmount(body.amount),
+      category: manualExpenseCategory(body.category),
+      reason: safeText(str(body.reason).trim()).slice(0, 300)
+    };
+    if (!patch.title) throw new Error('Nhập tên món cần mua.');
+    if (!patch.reason) throw new Error('Nhập lý do mua.');
+  }
+
+  if (status === 'approved' && isRequester) {
     var agreed = {};
     memberIds().forEach(function (id) { agreed[id] = id === me.id ? true : null; });
     patch.status = 'pending';
@@ -1103,7 +1114,7 @@ function doUpdateExpense(me, body) {
     }
   }
 
-  if (isOn(row.urgent) && str(row.urgentAck)) {
+  if (isRequester && isOn(row.urgent) && str(row.urgentAck)) {
     patch.urgentAck = '';
     patch.urgentAckAt = '';
     patch.urgentAckNote = '';
@@ -2673,7 +2684,18 @@ function nfSaveAssetTrade(me, body) {
   };
   trade.agreed[me.id] = true;
   nfInsert('assetTrades', trade);
-  if (body.urgent && (kind === 'buy' || kind === 'sell')) {
+  var autoDone = kind === 'sell' || kind === 'withdraw' || kind === 'settle';
+  if (autoDone) {
+    trade.urgent = false;
+    trade.auto = true;
+    trade.agreed = nfAllAdultsAgreedMap();
+    trade.status = 'approved';
+    trade.approvedAt = now;
+    nfPatch('assetTrades', trade.id, trade);
+    nfApplyTrade(me, trade);
+    return { ok: true, trade: trade };
+  }
+  if (body.urgent && kind === 'buy') {
     trade.status = 'approved';
     trade.approvedAt = now;
     trade.urgentBy = me.id;
@@ -2682,6 +2704,7 @@ function nfSaveAssetTrade(me, body) {
     nfPatch('assetTrades', trade.id, trade);
   }
   if (kind === 'gift_out' || kind === 'loss' || (kind === 'buy' && body.source === 'outside')) {
+    trade.auto = true;
     trade.agreed = nfAllAdultsAgreedMap();
     nfPatch('assetTrades', trade.id, trade);
     nfApplyTrade(me, trade);

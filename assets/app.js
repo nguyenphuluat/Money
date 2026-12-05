@@ -551,6 +551,27 @@ import * as api from './api.js';
     return m > 0 ? m + ' tháng' : 'Không kỳ hạn';
   }
 
+  function termSegHtml(selected) {
+    var val = Math.round(Number(selected) || 0);
+    var values = TERM_OPTIONS.slice();
+    if (values.indexOf(val) === -1) values.push(val);
+    return '<div class="seg term-grid" data-seg-for="fAssetTerm" role="group" aria-label="Kỳ hạn">' +
+      values.map(function (m) {
+        return '<button type="button" class="seg-btn is-mini" data-set-select="fAssetTerm" data-value="' + m + '" aria-pressed="' + (m === val ? 'true' : 'false') + '">' +
+          (m > 0 ? m + ' tháng' : 'Không kỳ hạn') + '</button>';
+      }).join('') + '</div>';
+  }
+
+  function syncSegFor(id) {
+    var sel = document.getElementById(id);
+    if (!sel) return;
+    var group = document.querySelector('[data-seg-for="' + id + '"]');
+    if (!group) return;
+    Array.prototype.forEach.call(group.querySelectorAll('[data-set-select]'), function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-value') === sel.value ? 'true' : 'false');
+    });
+  }
+
   function addMonthsDay(day, months) {
     var d = toDate(day);
     var m = Math.round(Number(months) || 0);
@@ -831,7 +852,8 @@ import * as api from './api.js';
     var me = state.user;
     var out = [];
     var delBtn = '<button class="btn-icon btn-icon--danger" type="button" data-act="delete-req" data-id="' + e.id + '" aria-label="Xoá yêu cầu ' + esc(e.title) + '">' + icon('trash', 20) + '</button>';
-    var canEdit = e.requester === me && ['pending', 'approved', 'purchased'].indexOf(e.status) !== -1 && !e.loanId;
+    var canPayOnly = e.status === 'purchased' && !e.assetId && !e.childId && !e.childRequestId;
+    var canEdit = (e.requester === me || canPayOnly) && ['pending', 'approved', 'purchased'].indexOf(e.status) !== -1 && !e.loanId;
     var editBtn = canEdit ? '<button class="btn btn--ghost btn--sm" type="button" data-act="edit-expense" data-id="' + e.id + '" aria-label="Sửa yêu cầu ' + esc(e.title) + '">Sửa</button>' : '';
     var urgentBtn = '<button class="btn btn--urgent btn--sm" type="button" data-act="urgent" data-id="' + e.id + '" aria-label="Chi gấp ' + esc(e.title) + '">' + icon('bolt', 15) + 'Chi gấp</button>';
 
@@ -1693,7 +1715,10 @@ import * as api from './api.js';
   function assetTradeCard(trade) {
     var asset = findAsset(trade.assetId);
     if (!asset) return '';
-    var st = trade.undone ? { label: 'Đã hoàn tác', tone: 'muted' } : (ASSET_TRADE_LABELS[trade.status] || ASSET_TRADE_LABELS.pending);
+    var st = trade.undone ? { label: 'Đã hoàn tác', tone: 'muted' } :
+      (trade.status === 'done' && ['sell', 'withdraw', 'settle', 'gift_out', 'loss'].indexOf(trade.kind) !== -1
+        ? { label: trade.kind === 'sell' ? 'Đã bán' : (trade.kind === 'settle' ? 'Đã tất toán' : (trade.kind === 'withdraw' ? 'Đã rút' : (trade.kind === 'gift_out' ? 'Đã cho / tặng' : 'Đã ghi nhận'))), tone: 'ok' }
+        : (ASSET_TRADE_LABELS[trade.status] || ASSET_TRADE_LABELS.pending));
     var mine = assetTradeForUser(trade);
     var isSavingCash = asset.type === 'saving' && (trade.kind === 'withdraw' || trade.kind === 'settle');
     var amount = (trade.kind === 'undo' || trade.kind === 'adjust') ? 0 :
@@ -1735,7 +1760,7 @@ import * as api from './api.js';
       '<p class="trade-meta">' + (trade.kind === 'undo' ? 'Hoàn tác giao dịch gốc' : (trade.kind === 'adjust' ? 'Điều chỉnh ' + fmtQty(trade.adjustFrom) + ' → ' + fmtQty(trade.adjustTo) + ' ' + esc(asset.unit) :
         (isSavingCash ? assetTradeLabel(trade.kind) + ' ' + money(trade.quantity) : assetTradeLabel(trade.kind) + ' ' + fmtQty(trade.quantity) + ' ' + esc(asset.unit)))) +
       (trade.kind === 'undo' || trade.kind === 'adjust' || isSavingCash ? '' : ' · ' + money(trade.price) + '/' + esc(asset.unit)) + (trade.fee ? ' · phí ' + money(trade.fee) : '') +
-      ' · ' + fmtDate(trade.date) + ' · ' + esc(nameOf(trade.createdBy || state.user)) +
+      ' · ' + fmtDate(trade.date) + (trade.auto ? ' · ghi nhận ngay' : '') + ' · ' + esc(nameOf(trade.createdBy || state.user)) +
       (trade.person && (trade.kind === 'buy' || trade.kind === 'sell' || isSavingCash)
         ? ' · ' + (trade.kind === 'sell' ? 'Người bán: ' : (isSavingCash ? 'Người nhận: ' : 'Người mua: ')) + esc(nameOf(trade.person))
         : '') + '</p>' +
@@ -2237,7 +2262,7 @@ import * as api from './api.js';
       '<label class="field"><span id="fAssetPriceLabel">Giá hiện tại / đơn vị</span><input class="input" id="fAssetPrice" inputmode="numeric" placeholder="0"></label>' +
       '<label class="field"><span id="fAssetFeeLabel">Phí mua / giao dịch</span><input class="input" id="fAssetFee" inputmode="numeric" placeholder="0"></label>' +
       '<label class="field"><span id="fAssetDateLabel">Ngày</span><input class="input" id="fAssetDate" type="date" value="' + today + '"></label>' +
-      '<label class="field" id="fAssetTermWrap" hidden><span>Kỳ hạn</span><select class="input" id="fAssetTerm">' + termOptions(0) + '</select></label>' +
+      '<div class="field form-grid-wide" id="fAssetTermWrap" hidden><span>Kỳ hạn</span><select class="input" id="fAssetTerm" hidden>' + termOptions(0) + '</select>' + termSegHtml(0) + '</div>' +
       '<label class="field" id="fAssetRateWrap" hidden><span>Lãi suất (%/năm)</span><input class="input" id="fAssetRate" inputmode="decimal" placeholder="Ví dụ: 4,8"></label>' +
       '<p class="form-note form-grid-wide" id="fAssetMaturityNote" hidden></p>' +
       '<label class="field"><span>Người mua / nhận</span><select class="input" id="fAssetPerson">' + memberOptions() + '</select></label>' +
@@ -2298,7 +2323,7 @@ import * as api from './api.js';
     state.featureId = assetId;
     var isTerm = isTermAssetType(asset.type);
     var termBlock = isTerm ? (
-      '<label class="field"><span>Kỳ hạn</span><select class="input" id="fAssetTerm">' + termOptions(asset.termMonths) + '</select></label>' +
+      '<div class="field form-grid-wide"><span>Kỳ hạn</span><select class="input" id="fAssetTerm" hidden>' + termOptions(asset.termMonths) + '</select>' + termSegHtml(asset.termMonths) + '</div>' +
       '<label class="field"><span>Ngày gửi</span><input class="input" id="fAssetDate" type="date" value="' + esc(asset.startDate ? dateInputValue(asset.startDate) : '') + '"></label>' +
       '<label class="field"><span>Lãi suất (%/năm)</span><input class="input" id="fAssetRate" inputmode="decimal" placeholder="Ví dụ: 4,8" value="' + esc(rateInputText(asset.interestRate)) + '"></label>' +
       '<p class="form-note form-grid-wide" id="fAssetMaturityNote"></p>'
@@ -2502,12 +2527,12 @@ import * as api from './api.js';
       '<label class="field"><span>Người nhận</span><select class="input" id="fSavingPerson">' + memberOptions(trade ? trade.person : state.user) + '</select></label>' +
       '<label class="field"><span>Ghi chú <span class="opt">(không bắt buộc)</span></span><input class="input" id="fSavingNote" maxlength="160" placeholder="Ví dụ: rút gốc linh hoạt, tất toán đến hạn…" value="' + (trade ? esc(trade.note || '') : '') + '"></label>' +
       '<p class="form-note">' + icon('info', 16) + '<span>' + (isSettle
-        ? 'Tất toán sẽ đóng sổ. Nếu nhận vào quỹ chung, tiền được cộng vào số dư sau khi yêu cầu được duyệt và xác nhận.'
-        : 'Rút một phần sẽ giảm số dư và vốn gốc của sổ. Nếu nhận vào quỹ chung, tiền được cộng vào số dư sau khi yêu cầu được duyệt và xác nhận.') + '</span></p>';
+        ? 'Tất toán sẽ đóng sổ và cộng tiền vào quỹ chung ngay, không cần duyệt. Lịch sử vẫn ghi người thực hiện và thời gian.'
+        : 'Rút một phần sẽ giảm số dư và vốn gốc của sổ. Tiền được cộng vào quỹ chung ngay, không cần duyệt.') + '</span></p>';
     openFeatureSheet(trade ? 'Sửa yêu cầu' : (isSettle ? 'Tất toán sổ' : 'Rút tiền tiết kiệm'),
       isSettle ? 'Ghi nhận số tiền nhận khi đóng sổ.' : 'Ghi nhận số tiền rút khỏi sổ.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--primary" type="button" data-act="save-asset-trade">' + icon('check', 17) + (trade ? 'Lưu thay đổi' : 'Gửi yêu cầu') + '</button>', 'asset-saving-withdrawal-form');
+      '<button class="btn btn--primary" type="button" data-act="save-asset-trade">' + icon('check', 17) + (trade ? 'Lưu thay đổi' : (isSettle ? 'Ghi nhận tất toán' : 'Ghi nhận rút tiền')) + '</button>', 'asset-saving-withdrawal-form');
     state.featureId = assetId;
     state.featureTradeKind = kind;
   }
@@ -2543,15 +2568,15 @@ import * as api from './api.js';
       '<label class="field"><span>' + (kind === 'sell' ? 'Người bán' : 'Người mua / nhận') + '</span><select class="input" id="fTradePerson">' + memberOptions() + '</select></label>' +
       '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fTradeNote" maxlength="160" placeholder="Lý do, nơi nhận tiền…" value="' + (trade ? esc(trade.note || '') : '') + '"></label>' +
       '</div>' +
-      (kind === 'buy' || kind === 'sell' ? '<label class="switch-row"><input type="checkbox" id="fTradeUrgent"><span><b>Duyệt gấp</b><small>Một người duyệt trước, người còn lại xác nhận; tiền chỉ chuyển khi bấm xác nhận đã mua/bán.</small></span></label>' : '') +
+      (kind === 'buy' ? '<label class="switch-row"><input type="checkbox" id="fTradeUrgent"><span><b>Duyệt gấp</b><small>Một người duyệt trước, người còn lại xác nhận; tiền chỉ chuyển khi bấm xác nhận đã mua.</small></span></label>' : '') +
       '<p class="form-note">' + icon('info', 16) + '<span>' +
       (kind === 'buy' ? 'Mua bằng tiền ngoài sổ được ghi nhận ngay. Mua từ quỹ chung chỉ được tính sau khi đủ duyệt và xác nhận.' :
-        kind === 'sell' ? 'Số lượng bán được giữ chỗ khi gửi yêu cầu; không thể bán vượt số đang có.' :
+        kind === 'sell' ? 'Bán sẽ trừ tài sản và cộng tiền vào quỹ ngay, không cần duyệt. Không thể bán vượt số đang có.' :
         'Khoản cho / tặng hoặc mất / hỏng không làm đổi số dư.') +
       (isDepositCert ? ' <br>Chứng chỉ tiền gửi VCB có mệnh giá 100.000 ₫/chứng chỉ. Giá bán lại do VCBS chốt theo lãi tích luỹ nên có thể cao hơn mệnh giá — nhập đúng giá trên sao kê.' : '') + '</span></p>';
     openFeatureSheet(title, 'Ghi nhận giao dịch cho ' + asset.name + '.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--primary" type="button" data-act="save-asset-trade">' + icon('check', 17) + (trade ? 'Lưu thay đổi' : 'Gửi giao dịch') + '</button>', 'asset-trade-form');
+      '<button class="btn btn--primary" type="button" data-act="save-asset-trade">' + icon('check', 17) + (trade ? 'Lưu thay đổi' : (kind === 'buy' ? 'Gửi giao dịch' : (kind === 'sell' ? 'Ghi nhận bán' : 'Ghi nhận'))) + '</button>', 'asset-trade-form');
     state.featureId = assetId;
     state.featureTradeKind = kind;
   }
@@ -3826,9 +3851,15 @@ import * as api from './api.js';
       '<p class="purchase-amount">' + money(e.amount) + '</p>' +
       '<div class="purchase-balance' + (after < 0 ? ' is-neg' : '') + '" id="purchaseBalanceRow">' +
       '<span>Số dư sau khi chi</span><b id="purchaseBalanceValue">' + signedMoney(after) + '</b></div>' +
-      '<div class="field"><span>Thanh toán bằng</span><select class="input" id="purchaseMethod">' +
+      '<div class="field"><span>Thanh toán bằng</span><select class="input" id="purchaseMethod" hidden>' +
       '<option value="cash">Tiền mặt (trừ số dư ngay)</option>' +
-      '<option value="credit">Thẻ tín dụng (trừ khi trả sao kê)</option></select></div>' +
+      '<option value="credit">Thẻ tín dụng (trừ khi trả sao kê)</option></select>' +
+      '<div class="seg" data-seg-for="purchaseMethod" role="group" aria-label="Thanh toán bằng">' +
+      '<button type="button" class="seg-btn loan-type-btn" data-set-select="purchaseMethod" data-value="cash" aria-pressed="true">' +
+      '<span class="loan-type-label">Tiền mặt</span><span class="loan-type-sub">Trừ số dư ngay</span></button>' +
+      '<button type="button" class="seg-btn loan-type-btn" data-set-select="purchaseMethod" data-value="credit" aria-pressed="false">' +
+      '<span class="loan-type-label">Thẻ tín dụng</span><span class="loan-type-sub">Trừ khi trả sao kê</span></button>' +
+      '</div></div>' +
       '<div class="field" id="purchaseCardWrap" hidden><span>Thẻ tín dụng</span><select class="input" id="purchaseCard">' +
       (state.data.creditCards || []).filter(function (c) { return c.active !== false; }).map(function (c) {
         return '<option value="' + esc(c.id) + '">' + esc(cardLabel(c)) + (c.name ? ' · ' + esc(c.name) : '') + '</option>';
@@ -3954,18 +3985,23 @@ import * as api from './api.js';
   function openExpenseForm(expense) {
     var form = $('#expenseForm');
     if (!form) return;
-    if (expense && (expense.requester !== state.user || ['pending', 'approved', 'purchased'].indexOf(expense.status) === -1)) return;
+    var payOnly = !!expense && expense.requester !== state.user;
+    if (expense && payOnly) {
+      if (expense.status !== 'purchased' || expense.assetId || expense.childId || expense.childRequestId) return;
+    } else if (expense && ['pending', 'approved', 'purchased'].indexOf(expense.status) === -1) {
+      return;
+    }
     if (expense && (expense.loanId || isAutoCategory(expense.category, 'expenses'))) return;
 
     var editing = !!expense;
     state.editingExpense = editing ? expense.id : null;
     var canPayEdit = editing && expense.status === 'purchased' && !expense.assetId && !expense.childId && !expense.childRequestId;
 
-    $('#expenseTitle').textContent = editing ? 'Sửa yêu cầu chi' : 'Tạo yêu cầu chi';
-    $('#expenseSheetSub').textContent = editing
-      ? 'Cập nhật thông tin yêu cầu chi.'
-      : 'Cả hai cùng duyệt trước khi mua.';
-    $('#expenseSubmit').textContent = editing ? 'Lưu thay đổi' : 'Gửi yêu cầu';
+    $('#expenseTitle').textContent = payOnly ? 'Đổi cách thanh toán' : (editing ? 'Sửa yêu cầu chi' : 'Tạo yêu cầu chi');
+    $('#expenseSheetSub').textContent = payOnly
+      ? 'Chỉ đổi cách thanh toán; nội dung và số tiền giữ nguyên.'
+      : (editing ? 'Cập nhật thông tin yêu cầu chi.' : 'Cả hai cùng duyệt trước khi mua.');
+    $('#expenseSubmit').textContent = payOnly ? 'Lưu cách thanh toán' : (editing ? 'Lưu thay đổi' : 'Gửi yêu cầu');
 
     $('#expTitle').value = editing ? expense.title : '';
     $('#expAmount').value = editing ? Number(expense.amount).toLocaleString('de-DE') : '';
@@ -3974,6 +4010,10 @@ import * as api from './api.js';
     if (isAutoCategory(category, 'expenses')) category = 'other';
     $('#expCategory').value = category;
     if (!$('#expCategory').value) $('#expCategory').value = 'other';
+    ['#expTitle', '#expAmount', '#expCategory', '#expReason'].forEach(function (sel) {
+      var el = $(sel);
+      if (el) el.disabled = payOnly;
+    });
 
     var payWrap = $('#expPaymentWrap');
     var cardWrap = $('#expCardWrap');
@@ -3996,6 +4036,7 @@ import * as api from './api.js';
         if (hasCard) cardSel.value = expense.cardId;
       }
       if (cardWrap) cardWrap.hidden = !isCredit;
+      syncSegFor('expPayment');
       var payHint = $('#expPaymentHint');
       if (payHint) payHint.textContent = isCredit
         ? (expense.cardPaidAt ? 'Khoản này đã trả sao kê ngày ' + fmtDate(expense.cardPaidAt) + '. Đổi sang thẻ khác sẽ tính là chưa trả trên thẻ mới.' : 'Khoản này chưa trừ số dư vì đang chờ trả sao kê thẻ.')
@@ -4170,6 +4211,7 @@ import * as api from './api.js';
 
     var editing = state.editingExpense ? findExpense(state.editingExpense) : null;
     var me = state.user;
+    var payOnly = !!editing && editing.requester !== state.user;
     var payPatch = null;
     if (editing && editing.status === 'purchased' && !editing.assetId && !editing.childId && !editing.childRequestId) {
       var paySel = $('#expPayment');
@@ -4185,17 +4227,17 @@ import * as api from './api.js';
       var payChanged = payMethod !== currentMethod || (payMethod === 'credit' && payCard !== (editing.cardId || ''));
       if (payChanged) payPatch = { paymentMethod: payMethod, cardId: payCard };
     }
+    if (payOnly && !payPatch) {
+      toast('Chưa thay đổi cách thanh toán.');
+      return;
+    }
 
     runBusy($('#expenseSubmit'), editing ? 'Đang lưu…' : 'Đang gửi…', async function () {
       try {
         if (editing) {
-          var payload = {
-            id: editing.id,
-            title: title,
-            amount: amount,
-            category: category,
-            reason: reason
-          };
+          var payload = payOnly
+            ? { id: editing.id }
+            : { id: editing.id, title: title, amount: amount, category: category, reason: reason };
           if (payPatch) { payload.paymentMethod = payPatch.paymentMethod; payload.cardId = payPatch.cardId; }
           await api.updateExpense(payload);
           editing.title = title;
@@ -6399,6 +6441,7 @@ import * as api from './api.js';
       ev.target.value = digits ? Number(digits).toLocaleString('vi-VN') : '';
     });
     document.addEventListener('change', function (ev) {
+      if (ev.target && ev.target.tagName === 'SELECT') syncSegFor(ev.target.id);
       if (ev.target && ev.target.id === 'expPayment') {
         var expCardWrap = document.getElementById('expCardWrap');
         if (expCardWrap) expCardWrap.hidden = ev.target.value !== 'credit';
@@ -6464,30 +6507,64 @@ import * as api from './api.js';
     }
     var pickerTouchTarget = null;
     var dateTouchTarget = null;
+    var touchStartX = 0;
+    var touchStartY = 0;
+    var touchMoved = false;
+    var tapGuardUntil = 0;
     document.addEventListener('touchstart', function (ev) {
+      var touch = ev.touches && ev.touches[0];
+      if (touch) { touchStartX = touch.clientX; touchStartY = touch.clientY; touchMoved = false; }
       if (state.busy) return;
       var date = dateTarget(ev);
-      if (date) { ev.preventDefault(); dateTouchTarget = date; return; }
+      if (date) { dateTouchTarget = date; return; }
       var select = selectTarget(ev);
       if (!select || select.disabled) return;
-      ev.preventDefault();
       pickerTouchTarget = select;
-    }, { capture: true, passive: false });
-    document.addEventListener('touchend', function () {
+    }, { capture: true, passive: true });
+    document.addEventListener('touchmove', function (ev) {
+      var touch = ev.touches && ev.touches[0];
+      if (!touch) return;
+      if (Math.abs(touch.clientX - touchStartX) > 10 || Math.abs(touch.clientY - touchStartY) > 10) {
+        touchMoved = true;
+        pickerTouchTarget = null;
+        dateTouchTarget = null;
+      }
+    }, { capture: true, passive: true });
+    document.addEventListener('touchend', function (ev) {
+      if (touchMoved) {
+        tapGuardUntil = Date.now() + 400;
+        dateTouchTarget = null;
+        pickerTouchTarget = null;
+        return;
+      }
       var date = dateTouchTarget;
       var select = pickerTouchTarget;
       dateTouchTarget = null;
       pickerTouchTarget = null;
       if (date) {
+        if (ev && ev.cancelable) ev.preventDefault();
         openDatePicker(date);
         swallowDateClick = true;
         setTimeout(function () { swallowDateClick = false; }, 300);
         return;
       }
       if (!select) return;
+      if (ev && ev.cancelable) ev.preventDefault();
       openOptionPicker(select);
       swallowPickerClick = true;
       setTimeout(function () { swallowPickerClick = false; }, 300);
+    }, true);
+    document.addEventListener('touchcancel', function () {
+      dateTouchTarget = null;
+      pickerTouchTarget = null;
+      touchMoved = true;
+      tapGuardUntil = Date.now() + 400;
+    }, true);
+    document.addEventListener('click', function (ev) {
+      if (Date.now() < tapGuardUntil) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
     }, true);
     document.addEventListener('mousedown', function (ev) {
       if (state.busy) return;
@@ -6515,6 +6592,16 @@ import * as api from './api.js';
 
     document.addEventListener('click', function (ev) {
       if (state.busy) return;
+      var setSelectBtn = ev.target.closest ? ev.target.closest('[data-set-select]') : null;
+      if (setSelectBtn) {
+        var targetSelect = document.getElementById(setSelectBtn.getAttribute('data-set-select'));
+        if (targetSelect) {
+          targetSelect.value = setSelectBtn.getAttribute('data-value');
+          targetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          syncSegFor(targetSelect.id);
+        }
+        return;
+      }
       var date = dateTarget(ev);
       if (date) { ev.preventDefault(); openDatePicker(date); return; }
       var select = selectTarget(ev);

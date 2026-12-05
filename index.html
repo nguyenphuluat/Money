@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <link rel="manifest" href="manifest.json">
   <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="assets/app.min.css?v=20261205f">
+<link rel="stylesheet" href="assets/app.min.css?v=20261205g">
 </head>
 <body>
 
@@ -209,10 +209,18 @@
         <div id="expPaymentWrap" hidden>
           <div class="field">
             <label for="expPayment">Thanh toán bằng</label>
-            <select class="input" id="expPayment" name="paymentMethod">
+            <select class="input" id="expPayment" name="paymentMethod" hidden>
               <option value="cash">Tiền mặt / số dư (trừ ngay)</option>
               <option value="credit">Thẻ tín dụng (trừ khi trả sao kê)</option>
             </select>
+            <div class="seg" data-seg-for="expPayment" role="group" aria-label="Thanh toán bằng">
+              <button type="button" class="seg-btn loan-type-btn" data-set-select="expPayment" data-value="cash" aria-pressed="true">
+                <span class="loan-type-label">Tiền mặt</span><span class="loan-type-sub">Trừ số dư ngay</span>
+              </button>
+              <button type="button" class="seg-btn loan-type-btn" data-set-select="expPayment" data-value="credit" aria-pressed="false">
+                <span class="loan-type-label">Thẻ tín dụng</span><span class="loan-type-sub">Trừ khi trả sao kê</span>
+              </button>
+            </div>
             <p class="field-hint" id="expPaymentHint">Đổi cách thanh toán sẽ tính lại số dư ngay.</p>
           </div>
           <div class="field" id="expCardWrap" hidden>
@@ -646,7 +654,7 @@
   <noscript>
     <p style="padding:24px;font-family:sans-serif">Trang này cần JavaScript để chạy prototype. Hãy mở bằng trình duyệt có bật JavaScript.</p>
   </noscript>
-<script type="module" src="assets/app.min.js?v=20261205f"></script>
+<script type="module" src="assets/app.min.js?v=20261205g"></script>
 </body>
 </html>
 
