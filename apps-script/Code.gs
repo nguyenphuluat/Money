@@ -2173,6 +2173,21 @@ function nfReserved(assetId, excludeId) {
   }).reduce(function (s, t) { return s + num(t.quantity); }, 0);
 }
 
+function nfAssetValue(asset) {
+  return Math.max(0, num(asset && asset.quantity) * num(asset && asset.price));
+}
+
+function nfReservedSavings(assetId, excludeId) {
+  var asset = nfAssetById(assetId);
+  var pending = nfAll('assetTrades').filter(function (t) {
+    return str(t.assetId) === String(assetId) && str(t.id) !== String(excludeId) &&
+      (t.kind === 'withdraw' || t.kind === 'settle') &&
+      (t.status === 'pending' || t.status === 'approved');
+  });
+  if (pending.some(function (t) { return t.kind === 'settle'; })) return nfAssetValue(asset);
+  return pending.reduce(function (sum, t) { return sum + num(t.quantity); }, 0);
+}
+
 function nfCashExpense(o) {
   appendObject('expenses', {
     id: o.id, title: o.title, amount: o.amount, category: o.category, reason: o.reason,
@@ -2206,6 +2221,9 @@ function nfApplyUndo(me, trade) {
   asset.quantity = Math.max(0, num(asset.quantity) - num(orig.qtyDelta));
   asset.cost = Math.max(0, num(asset.cost) - num(orig.costDelta));
   asset.realized = num(asset.realized) - num(orig.realizedDelta);
+  if (asset.type === 'saving' && (orig.kind === 'withdraw' || orig.kind === 'settle')) {
+    asset.price = num(orig.price);
+  }
   asset.status = asset.quantity > 0 ? 'holding' : 'closed';
   nfPatch('assets', asset.id, asset);
   nfDeleteCash(orig.cashId);
@@ -2228,6 +2246,40 @@ function nfApplyTrade(me, trade) {
   var gross = qty * num(trade.price);
   var fee = num(trade.fee);
   var cashId = trade.cashId || nfUuid('cash');
+  if (asset.type === 'saving' && (trade.kind === 'withdraw' || trade.kind === 'settle')) {
+    var balanceBefore = nfAssetValue(asset);
+    if (num(asset.quantity) <= 0 || balanceBefore <= 0) throw nfError('Sổ tiết kiệm đã tất toán.');
+    if (qty <= 0) throw nfError('Nhập số tiền rút lớn hơn 0.');
+    if (trade.kind === 'withdraw' && qty > balanceBefore + 0.5) throw nfError('Số tiền rút vượt quá số dư sổ.');
+    var quantityBefore = num(asset.quantity);
+    var costBefore = num(asset.cost);
+    var fullSettlement = trade.kind === 'settle' || qty >= balanceBefore - 0.5;
+    var costOut = fullSettlement ? costBefore : Math.min(costBefore, qty);
+    trade.price = num(asset.price);
+    asset.quantity = fullSettlement ? 0 : 1;
+    asset.price = fullSettlement ? 0 : Math.max(0, balanceBefore - qty);
+    asset.cost = Math.max(0, costBefore - costOut);
+    trade.qtyDelta = asset.quantity - quantityBefore;
+    trade.costDelta = -costOut;
+    trade.realizedDelta = qty - fee - costOut;
+    trade.realized = trade.realizedDelta;
+    asset.realized = num(asset.realized) + trade.realizedDelta;
+    if (trade.source === 'fund') {
+      var actionLabel = trade.kind === 'settle' || fullSettlement ? 'Tất toán ' : 'Rút từ ';
+      nfCashIncome({
+        id: cashId, amount: Math.max(0, qty - fee), date: trade.date, member: trade.person || me.id,
+        note: actionLabel + asset.name + (trade.note ? ' · ' + trade.note : ''),
+        category: 'asset_withdraw', assetId: asset.id
+      });
+      trade.cashId = cashId;
+    }
+    trade.status = 'done';
+    trade.completedAt = nfNow();
+    asset.status = asset.quantity > 0 ? 'holding' : 'closed';
+    nfPatch('assets', asset.id, asset);
+    nfPatch('assetTrades', trade.id, trade);
+    return;
+  }
   if (trade.kind === 'buy' || trade.kind === 'gift_in') {
     var costAdded = (trade.source === 'gift' ? 0 : gross) + fee;
     asset.quantity = num(asset.quantity) + qty;
@@ -2384,6 +2436,7 @@ function nfAdjustAssetQuantity(me, body) {
   nfParent(me);
   var asset = nfAssetById(body.assetId);
   if (!asset) throw nfError('Tài sản không còn tồn tại.');
+  if (asset.type === 'saving') throw nfError('Sổ tiết kiệm được điều chỉnh bằng số dư, không điều chỉnh số lượng.');
   var target = Number(body.quantity);
   if (!isFinite(target) || target < 0) throw nfError('Số lượng điều chỉnh không hợp lệ.');
   var current = num(asset.quantity);
@@ -2425,17 +2478,24 @@ function nfSaveAssetTrade(me, body) {
   nfParent(me);
   var asset = nfAssetById(body.assetId);
   if (!asset) throw nfError('Tài sản không còn tồn tại.');
-  var kind = ['buy', 'sell', 'gift_out', 'loss'].indexOf(str(body.kind)) !== -1 ? str(body.kind) : 'buy';
+  var kind = ['buy', 'sell', 'gift_out', 'loss', 'withdraw', 'settle'].indexOf(str(body.kind)) !== -1 ? str(body.kind) : 'buy';
+  if ((kind === 'withdraw' || kind === 'settle') && asset.type !== 'saving') throw nfError('Chỉ sổ tiết kiệm mới hỗ trợ rút hoặc tất toán.');
+  if (asset.type === 'saving' && kind !== 'withdraw' && kind !== 'settle') throw nfError('Sổ tiết kiệm cần dùng chức năng rút hoặc tất toán.');
   var qty = num(body.quantity);
   if (qty <= 0) throw nfError('Nhập số lượng lớn hơn 0.');
-  if (kind === 'sell' || kind === 'gift_out' || kind === 'loss') {
+  if (asset.type === 'saving') {
+    var balance = nfAssetValue(asset);
+    var reserved = nfReservedSavings(asset.id);
+    if (kind === 'withdraw' && qty > balance - reserved + 0.5) throw nfError('Số tiền rút vượt quá số dư còn lại có thể rút.');
+    if (kind === 'settle' && reserved > 0.5) throw nfError('Sổ đang có yêu cầu rút tiền chờ xử lý.');
+  } else if (kind === 'sell' || kind === 'gift_out' || kind === 'loss') {
     var available = num(asset.quantity) - nfReserved(asset.id);
     if (qty > available) throw nfError('Chỉ còn ' + available + ' ' + asset.unit + ' có thể dùng.');
   }
   var now = nfNow();
   var trade = {
     id: nfUuid('trade'), assetId: asset.id, kind: kind, quantity: qty,
-    price: num(body.price), fee: num(body.fee), date: nfDay(body.date),
+    price: asset.type === 'saving' ? num(asset.price) : num(body.price), fee: num(body.fee), date: nfDay(body.date),
     source: str(body.source) || 'fund', person: str(body.person) || me.id,
     note: str(body.note), status: 'pending', agreed: {}, createdBy: me.id,
     createdAt: now, urgent: !!body.urgent, cashId: ''
@@ -2468,12 +2528,19 @@ function nfUpdateAssetTrade(me, body) {
   if (!asset) throw nfError('Tài sản không còn tồn tại.');
   var qty = num(body.quantity);
   if (qty <= 0) throw nfError('Nhập số lượng lớn hơn 0.');
-  if (trade.kind === 'sell' || trade.kind === 'gift_out' || trade.kind === 'loss') {
+  if ((trade.kind === 'withdraw' || trade.kind === 'settle') && asset.type !== 'saving') throw nfError('Chỉ sổ tiết kiệm mới hỗ trợ rút hoặc tất toán.');
+  if (asset.type === 'saving' && trade.kind !== 'withdraw' && trade.kind !== 'settle') throw nfError('Sổ tiết kiệm cần dùng chức năng rút hoặc tất toán.');
+  if (asset.type === 'saving') {
+    var balance = nfAssetValue(asset);
+    var reserved = nfReservedSavings(asset.id, trade.id);
+    if (trade.kind === 'withdraw' && qty > balance - reserved + 0.5) throw nfError('Số tiền rút vượt quá số dư còn lại có thể rút.');
+    if (trade.kind === 'settle' && reserved > 0.5) throw nfError('Sổ đang có yêu cầu rút tiền chờ xử lý.');
+  } else if (trade.kind === 'sell' || trade.kind === 'gift_out' || trade.kind === 'loss') {
     var available = num(asset.quantity) - nfReserved(asset.id, trade.id);
     if (qty > available) throw nfError('Chỉ còn ' + available + ' ' + asset.unit + ' có thể dùng.');
   }
   trade.quantity = qty;
-  trade.price = num(body.price);
+  trade.price = asset.type === 'saving' ? num(asset.price) : num(body.price);
   trade.fee = num(body.fee);
   trade.date = nfDay(body.date || trade.date);
   trade.source = str(body.source || trade.source);

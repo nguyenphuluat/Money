@@ -47,6 +47,7 @@ import * as api from './api.js';
     { id: 'borrow', label: 'Đi vay', group: 'other', color: 'var(--chart-9)', auto: true },
     { id: 'loan_interest', label: 'Lãi cho vay', group: 'income', color: 'var(--chart-4)', auto: true },
     { id: 'asset_sell', label: 'Bán tài sản', group: 'invest', color: 'var(--chart-4)', auto: true },
+    { id: 'asset_withdraw', label: 'Rút / tất toán tài sản', group: 'invest', color: 'var(--chart-4)', auto: true },
     { id: 'child_contribution', label: 'Con đóng góp', group: 'other', color: 'var(--chart-6)', auto: true },
     { id: 'child_refund', label: 'Hoàn tiền từ con', group: 'other', color: 'var(--chart-7)', auto: true }
   ];
@@ -536,6 +537,15 @@ import * as api from './api.js';
     return state.data.assetTrades.filter(function (t) {
       return t.assetId === asset.id && t.kind === 'sell' && (t.status === 'pending' || t.status === 'approved');
     }).reduce(function (sum, t) { return sum + (Number(t.quantity) || 0); }, 0);
+  }
+
+  function assetReservedSavings(asset, excludeTradeId) {
+    var pending = state.data.assetTrades.filter(function (t) {
+      return t.assetId === asset.id && (t.kind === 'withdraw' || t.kind === 'settle') &&
+        t.id !== excludeTradeId && (t.status === 'pending' || t.status === 'approved');
+    });
+    if (pending.some(function (t) { return t.kind === 'settle'; })) return assetValue(asset);
+    return pending.reduce(function (sum, t) { return sum + (Number(t.quantity) || 0); }, 0);
   }
 
   function assetMetrics() {
@@ -1571,7 +1581,7 @@ import * as api from './api.js';
   }
 
   function assetTradeLabel(kind) {
-    return kind === 'sell' ? 'Bán' : (kind === 'gift_out' ? 'Cho / tặng' : (kind === 'loss' ? 'Mất / hỏng' : (kind === 'undo' ? 'Hoàn tác' : (kind === 'adjust' ? 'Điều chỉnh' : 'Mua'))));
+    return kind === 'sell' ? 'Bán' : (kind === 'withdraw' ? 'Rút một phần' : (kind === 'settle' ? 'Tất toán sổ' : (kind === 'gift_out' ? 'Cho / tặng' : (kind === 'loss' ? 'Mất / hỏng' : (kind === 'undo' ? 'Hoàn tác' : (kind === 'adjust' ? 'Điều chỉnh' : 'Mua'))))));
   }
 
   function assetTradeForUser(trade) {
@@ -1599,7 +1609,9 @@ import * as api from './api.js';
     if (!asset) return '';
     var st = trade.undone ? { label: 'Đã hoàn tác', tone: 'muted' } : (ASSET_TRADE_LABELS[trade.status] || ASSET_TRADE_LABELS.pending);
     var mine = assetTradeForUser(trade);
-    var amount = (trade.kind === 'undo' || trade.kind === 'adjust') ? 0 : (trade.kind === 'sell' ? 1 : -1) * (Number(trade.quantity) || 0) * (Number(trade.price) || 0);
+    var isSavingCash = asset.type === 'saving' && (trade.kind === 'withdraw' || trade.kind === 'settle');
+    var amount = (trade.kind === 'undo' || trade.kind === 'adjust') ? 0 :
+      (isSavingCash ? Number(trade.quantity) || 0 : (trade.kind === 'sell' ? 1 : -1) * (Number(trade.quantity) || 0) * (Number(trade.price) || 0));
     var actions = '';
     if (trade.status === 'pending') {
       actions = (mine
@@ -1617,7 +1629,7 @@ import * as api from './api.js';
           '<button class="btn btn--ghost btn--sm" type="button" data-act="ack-asset-urgent-no" data-id="' + esc(trade.id) + '">Phản đối</button>';
       } else {
         actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="complete-asset-trade" data-id="' + esc(trade.id) + '">' +
-          (trade.kind === 'undo' ? 'Xác nhận hoàn tác' : (trade.kind === 'sell' ? 'Xác nhận đã bán' : 'Xác nhận đã mua')) + '</button>';
+              (trade.kind === 'undo' ? 'Xác nhận hoàn tác' : (trade.kind === 'sell' ? 'Xác nhận đã bán' : (trade.kind === 'withdraw' ? 'Xác nhận đã rút' : (trade.kind === 'settle' ? 'Xác nhận tất toán' : 'Xác nhận đã mua')))) + '</button>';
       }
       if (trade.kind !== 'undo') {
         actions += '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-trade-edit" data-id="' + esc(trade.id) + '">Sửa</button>';
@@ -1634,11 +1646,12 @@ import * as api from './api.js';
       '<b>' + esc(asset.name) + '</b>' + statusChip(st.label, st.tone) +
       (trade.urgent ? '<span class="mini-status is-warn">' + icon('bolt', 12) + 'Gấp</span>' : '') + '</div>' +
       '<span class="trade-amount" data-asset-amount data-value="' + amount + '" data-format="signed">' + ((trade.kind === 'undo' || trade.kind === 'adjust') ? '—' : assetSignedText(amount)) + '</span></div>' +
-      '<p class="trade-meta">' + (trade.kind === 'undo' ? 'Hoàn tác giao dịch gốc' : (trade.kind === 'adjust' ? 'Điều chỉnh ' + fmtQty(trade.adjustFrom) + ' → ' + fmtQty(trade.adjustTo) + ' ' + esc(asset.unit) : assetTradeLabel(trade.kind) + ' ' + fmtQty(trade.quantity) + ' ' + esc(asset.unit))) +
-      (trade.kind === 'undo' || trade.kind === 'adjust' ? '' : ' · ' + money(trade.price) + '/' + esc(asset.unit)) + (trade.fee ? ' · phí ' + money(trade.fee) : '') +
+      '<p class="trade-meta">' + (trade.kind === 'undo' ? 'Hoàn tác giao dịch gốc' : (trade.kind === 'adjust' ? 'Điều chỉnh ' + fmtQty(trade.adjustFrom) + ' → ' + fmtQty(trade.adjustTo) + ' ' + esc(asset.unit) :
+        (isSavingCash ? assetTradeLabel(trade.kind) + ' ' + money(trade.quantity) : assetTradeLabel(trade.kind) + ' ' + fmtQty(trade.quantity) + ' ' + esc(asset.unit)))) +
+      (trade.kind === 'undo' || trade.kind === 'adjust' || isSavingCash ? '' : ' · ' + money(trade.price) + '/' + esc(asset.unit)) + (trade.fee ? ' · phí ' + money(trade.fee) : '') +
       ' · ' + fmtDate(trade.date) + ' · ' + esc(nameOf(trade.createdBy || state.user)) +
-      (trade.person && (trade.kind === 'buy' || trade.kind === 'sell')
-        ? ' · ' + (trade.kind === 'sell' ? 'Người bán: ' : 'Người mua: ') + esc(nameOf(trade.person))
+      (trade.person && (trade.kind === 'buy' || trade.kind === 'sell' || isSavingCash)
+        ? ' · ' + (trade.kind === 'sell' ? 'Người bán: ' : (isSavingCash ? 'Người nhận: ' : 'Người mua: ')) + esc(nameOf(trade.person))
         : '') + '</p>' +
       ((trade.status === 'pending' || trade.status === 'approved')
         ? '<div class="trade-approvals">' + approvalChipsHtml(trade.agreed) +
@@ -1692,17 +1705,17 @@ import * as api from './api.js';
     var meta = assetTypeMeta(asset.type);
     var value = assetValue(asset);
     var pl = assetUnrealized(asset);
-    var reserved = assetReserved(asset);
+    var reserved = asset.type === 'saving' ? assetReservedSavings(asset) : assetReserved(asset);
     var isClosed = asset.quantity <= 0 && asset.status !== 'pending';
     var statusText = asset.status === 'pending' ? ' · Chờ mua' : (isClosed ? ' · Đã đóng' : '');
     return '<button class="asset-card' + (isClosed ? ' is-closed' : '') + '" type="button" data-open-asset="' + esc(asset.id) + '">' +
       '<span class="asset-icon" style="--asset-color:' + meta.color + '">' + icon(meta.icon, 20) + '</span>' +
       '<span class="asset-card-main"><span class="asset-card-name">' + esc(asset.name) + '</span>' +
       '<span class="asset-card-meta">' + esc(meta.label) + ' · ' + esc(asset.owner || 'Cả hai') + statusText + '</span>' +
-      (reserved ? '<span class="asset-card-reserved">' + fmtQty(reserved) + ' ' + esc(asset.unit) + ' đang giữ chỗ để bán</span>' : '') + '</span>' +
+      (reserved ? '<span class="asset-card-reserved">' + (asset.type === 'saving' ? money(reserved) + ' đang chờ rút' : fmtQty(reserved) + ' ' + esc(asset.unit) + ' đang giữ chỗ để bán') + '</span>' : '') + '</span>' +
       '<span class="asset-card-figures"><b data-asset-amount data-value="' + value + '">' + assetValueHtml(value) + '</b>' +
       '<span class="' + (pl >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + pl + '" data-format="signed">' + assetSignedText(pl) + '</span>' +
-      '<small>' + fmtQty(asset.quantity) + ' ' + esc(asset.unit) + ' · <span data-asset-amount data-value="' + asset.price + '">' + assetValueHtml(asset.price) + '</span></small></span>' +
+      '<small>' + (asset.type === 'saving' ? 'Số dư sổ tiết kiệm' : fmtQty(asset.quantity) + ' ' + esc(asset.unit) + ' · ' + assetValueHtml(asset.price) + ' / ' + esc(asset.unit)) + '</small></span>' +
       '</button>';
   }
 
@@ -1745,7 +1758,7 @@ import * as api from './api.js';
       '<span class="stat-sub">Giá hiện tại − vốn còn lại</span></article>' +
       '<article class="stat-card"><span class="stat-label">Lãi đã thực hiện</span>' +
       '<span class="stat-value ' + (m.realized >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + m.realized + '" data-format="signed">' + assetValueHtml(m.realized, 'signed') + '</span>' +
-      '<span class="stat-sub">Từ các lần bán</span></article></div>';
+      '<span class="stat-sub">Từ bán tài sản, rút tiền hoặc tất toán</span></article></div>';
 
     html += assetPendingTradesHtml();
 
@@ -1839,7 +1852,7 @@ import * as api from './api.js';
     realestate: ['căn', 'm²'],
     stock: ['cổ phần'],
     fund: ['CCQ'],
-    saving: ['khoản', 'sổ'],
+    saving: ['sổ'],
     depositCert: ['chứng chỉ', 'sổ'],
     crypto: ['BTC', 'ETH', 'coin'],
     vehicle: ['xe', 'chiếc'],
@@ -1887,10 +1900,25 @@ import * as api from './api.js';
   function wireAssetForm() {
     var typeEl = $('#fAssetType');
     if (typeEl) {
-      typeEl.addEventListener('change', function () {
+      var syncAssetType = function () {
         var unitEl = $('#fAssetUnit');
-        if (unitEl) unitEl.innerHTML = unitOptions(typeEl.value, '');
-      });
+        var saving = typeEl.value === 'saving';
+        if (unitEl && !$('#fAssetEditForm')) unitEl.innerHTML = unitOptions(typeEl.value, saving ? 'sổ' : '');
+        var unitWrap = $('#fAssetUnitWrap');
+        var qtyWrap = $('#fAssetQtyWrap');
+        var qtyLabel = $('#fAssetQtyLabel');
+        var priceLabel = $('#fAssetPriceLabel');
+        var investmentLabel = $('#fAssetInvestmentLabel');
+        if (unitWrap) unitWrap.hidden = saving;
+        if (qtyWrap) qtyWrap.hidden = saving;
+        if (qtyLabel) qtyLabel.textContent = saving ? 'Số lượng' : 'Số lượng';
+        if (priceLabel) priceLabel.textContent = saving ? 'Số dư hiện tại' : 'Giá hiện tại / đơn vị';
+        if (investmentLabel) investmentLabel.textContent = saving ? 'Vốn gốc ban đầu' : 'Vốn đầu tư ban đầu (tổng)';
+        var feeLabel = $('#fAssetFeeLabel');
+        if (feeLabel) feeLabel.textContent = saving ? 'Phí mở sổ' : 'Phí mua / giao dịch';
+      };
+      typeEl.addEventListener('change', syncAssetType);
+      syncAssetType();
     }
     var placeEl = $('#fAssetPlace');
     var wrap = $('#fAssetPlaceCustomWrap');
@@ -1921,21 +1949,21 @@ import * as api from './api.js';
       '<label class="field"><span>Loại</span><select class="input" id="fAssetType">' + assetTypeOptions('gold') + '</select></label>' +
       '<label class="field"><span>Mã / ký hiệu <span class="opt">(không bắt buộc)</span></span><input class="input" id="fAssetSymbol" maxlength="20" placeholder="SJC, FPT, VHM…"></label>' +
       '<label class="field"><span>Người đứng tên</span><select class="input" id="fAssetOwner">' + ownerOptions('Cả hai') + '</select></label>' +
-      '<label class="field"><span>Đơn vị</span><select class="input" id="fAssetUnit">' + unitOptions('gold', 'lượng') + '</select></label>' +
-      '<label class="field"><span>Số lượng</span><input class="input" id="fAssetQty" inputmode="decimal" placeholder="1"></label>' +
-      '<label class="field"><span>Giá hiện tại / đơn vị</span><input class="input" id="fAssetPrice" inputmode="numeric" placeholder="0"></label>' +
-      '<label class="field"><span>Phí mua / giao dịch</span><input class="input" id="fAssetFee" inputmode="numeric" placeholder="0"></label>' +
+      '<label class="field" id="fAssetUnitWrap"><span>Đơn vị</span><select class="input" id="fAssetUnit">' + unitOptions('gold', 'lượng') + '</select></label>' +
+      '<label class="field" id="fAssetQtyWrap"><span id="fAssetQtyLabel">Số lượng</span><input class="input" id="fAssetQty" inputmode="decimal" placeholder="1"></label>' +
+      '<label class="field"><span id="fAssetPriceLabel">Giá hiện tại / đơn vị</span><input class="input" id="fAssetPrice" inputmode="numeric" placeholder="0"></label>' +
+      '<label class="field"><span id="fAssetFeeLabel">Phí mua / giao dịch</span><input class="input" id="fAssetFee" inputmode="numeric" placeholder="0"></label>' +
       '<label class="field"><span>Ngày</span><input class="input" id="fAssetDate" type="date" value="' + today + '"></label>' +
       '<label class="field"><span>Người mua / nhận</span><select class="input" id="fAssetPerson">' + memberOptions() + '</select></label>' +
       '<label class="field"><span>Nguồn hình thành</span><select class="input" id="fAssetSource">' +
       '<option value="fund">Quỹ chung — cần cả hai duyệt</option>' +
       '<option value="outside">Tiền ngoài sổ — không đổi số dư</option>' +
       '<option value="gift">Được tặng / không có vốn — không đổi số dư</option></select></label>' +
-      '<label class="field" id="fAssetInitialInvestmentWrap" hidden><span>Vốn đầu tư ban đầu (tổng)</span><input class="input" id="fAssetInitialInvestment" inputmode="numeric" placeholder="Ví dụ: 580.400"></label>' +
+      '<label class="field" id="fAssetInitialInvestmentWrap" hidden><span id="fAssetInvestmentLabel">Vốn đầu tư ban đầu (tổng)</span><input class="input" id="fAssetInitialInvestment" inputmode="numeric" placeholder="Ví dụ: 580.400"></label>' +
       '<label class="field"><span>Nơi giữ</span><select class="input" id="fAssetPlace">' + placeOptions('') + '</select></label>' +
       '<label class="field" id="fAssetPlaceCustomWrap" hidden><span>Nơi giữ cụ thể</span><input class="input" id="fAssetPlaceCustom" maxlength="60" placeholder="Ví dụ: Két phòng ngủ"></label>' +
       '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fAssetNote" maxlength="160" placeholder="Mục đích, ngày mua, người tặng…"></label>' +
-      '</div><p class="form-note">' + icon('info', 16) + '<span>Đã mua trước khi dùng sổ: chọn Tiền ngoài sổ, nhập tổng vốn ban đầu và giá hiện tại riêng; hệ thống tự tính giá mua trung bình, không trừ số dư. Được tặng/không bỏ vốn thì chọn Được tặng. Mua bằng quỹ chung cần cả hai duyệt.</span></p>';
+      '</div><p class="form-note">' + icon('info', 16) + '<span>Sổ tiết kiệm nhập theo số dư và vốn gốc, không cần số lượng hay đơn giá. Tài sản đã có từ trước: chọn Tiền ngoài sổ để không đổi số dư. Mua bằng quỹ chung cần cả hai duyệt.</span></p>';
     openFeatureSheet('Thêm tài sản', 'Ghi nhận tài sản đang sở hữu hoặc tạo yêu cầu mua.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
       '<button class="btn btn--primary" type="button" data-act="save-asset">' + icon('check', 17) + 'Lưu tài sản</button>', 'asset-form');
@@ -1943,17 +1971,21 @@ import * as api from './api.js';
   }
 
   function saveAssetFromForm(btn) {
+    var type = fieldValue('fAssetType');
+    var isSaving = type === 'saving';
+    var price = fieldNumber('fAssetPrice');
+    var initialInvestment = fieldNumber('fAssetInitialInvestment');
     var values = {
-      name: fieldValue('fAssetName').trim(), type: fieldValue('fAssetType'),
+      name: fieldValue('fAssetName').trim(), type: type,
       symbol: fieldValue('fAssetSymbol').trim(), owner: fieldValue('fAssetOwner').trim() || 'Cả hai',
-      unit: fieldValue('fAssetUnit').trim() || 'đơn vị', quantity: Number(fieldValue('fAssetQty').replace(',', '.')) || 0,
-      price: fieldNumber('fAssetPrice'), fee: fieldNumber('fAssetFee'),
-      initialInvestment: fieldNumber('fAssetInitialInvestment'), date: fieldValue('fAssetDate'),
+      unit: isSaving ? 'sổ' : (fieldValue('fAssetUnit').trim() || 'đơn vị'), quantity: isSaving ? 1 : (Number(fieldValue('fAssetQty').replace(',', '.')) || 0),
+      price: price, fee: fieldNumber('fAssetFee'),
+      initialInvestment: isSaving && !initialInvestment ? price : initialInvestment, date: fieldValue('fAssetDate'),
       person: fieldValue('fAssetPerson'), source: fieldValue('fAssetSource'),
       place: assetPlaceValue(), note: fieldValue('fAssetNote').trim()
     };
     if (!values.name) { fieldValue('fAssetName'); toast('Nhập tên tài sản.', true); return; }
-    if (values.quantity <= 0) { toast('Nhập số lượng lớn hơn 0.', true); return; }
+    if (!isSaving && values.quantity <= 0) { toast('Nhập số lượng lớn hơn 0.', true); return; }
     if (values.price <= 0) { toast('Nhập giá hiện tại lớn hơn 0.', true); return; }
     runBusy(btn, 'Đang lưu…', async function () {
       try {
@@ -1975,7 +2007,7 @@ import * as api from './api.js';
       '<label class="field"><span>Loại</span><select class="input" id="fAssetType">' + assetTypeOptions(asset.type) + '</select></label>' +
       '<label class="field"><span>Mã / ký hiệu</span><input class="input" id="fAssetSymbol" maxlength="20" value="' + esc(asset.symbol || '') + '"></label>' +
       '<label class="field"><span>Người đứng tên</span><select class="input" id="fAssetOwner">' + ownerOptions(asset.owner || 'Cả hai') + '</select></label>' +
-      '<label class="field"><span>Đơn vị</span><select class="input" id="fAssetUnit">' + unitOptions(asset.type, asset.unit || '') + '</select></label>' +
+      '<label class="field" id="fAssetUnitWrap"><span>Đơn vị</span><select class="input" id="fAssetUnit">' + unitOptions(asset.type, asset.unit || '') + '</select></label>' +
       '<label class="field"><span>Nơi giữ</span><select class="input" id="fAssetPlace">' + placeOptions(asset.place || '') + '</select></label>' +
       '<label class="field" id="fAssetPlaceCustomWrap" hidden><span>Nơi giữ cụ thể</span><input class="input" id="fAssetPlaceCustom" maxlength="60" value="' + esc(asset.place || '') + '"></label>' +
       '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fAssetNote" maxlength="160" value="' + esc(asset.note || '') + '"></label></div>';
@@ -2041,9 +2073,10 @@ import * as api from './api.js';
   function openAssetPricePicker() {
     if (!state.data.assets.length) { toast('Chưa có tài sản để cập nhật giá.', true); return; }
     var body = '<div class="menu-list">' + state.data.assets.map(function (a) {
-      return '<button class="menu-row" type="button" data-act="asset-price" data-id="' + esc(a.id) + '">' +
+        var currentText = a.type === 'saving' ? 'Số dư sổ · ' + assetValueHtml(assetValue(a)) : fmtQty(a.quantity) + ' ' + esc(a.unit) + ' · ' + assetValueHtml(a.price) + ' / ' + esc(a.unit);
+        return '<button class="menu-row" type="button" data-act="asset-price" data-id="' + esc(a.id) + '">' +
         '<span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(a.type).color + '">' + icon(assetTypeMeta(a.type).icon, 18) + '</span>' +
-        '<span class="menu-row-main"><b>' + esc(a.name) + '</b><small>' + fmtQty(a.quantity) + ' ' + esc(a.unit) + ' · ' + assetValueHtml(a.price) + '</small></span>' +
+        '<span class="menu-row-main"><b>' + esc(a.name) + '</b><small>' + currentText + '</small></span>' +
         icon('chevron', 17) + '</button>';
     }).join('') + '</div>';
     openFeatureSheet('Cập nhật giá', 'Chọn tài sản cần cập nhật giá thị trường.', body,
@@ -2072,14 +2105,16 @@ import * as api from './api.js';
     if (!asset) return;
     state.featureId = assetId;
     var today = dateInputValue(new Date().toISOString());
+    var isSaving = asset.type === 'saving';
+    var balance = assetValue(asset);
     var body = '<div class="detail-summary"><span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(asset.type).color + '">' + icon(assetTypeMeta(asset.type).icon, 18) + '</span>' +
-      '<div><b>' + esc(asset.name) + '</b><p>' + fmtQty(asset.quantity) + ' ' + esc(asset.unit) + ' · cập nhật ' + fmtDate(asset.priceDate) + '</p></div></div>' +
-      '<div class="field"><span>Giá mới / đơn vị</span><input class="input" id="fPrice" inputmode="numeric" value="' + (presetPrice || asset.price || 0) + '"></div>' +
+      '<div><b>' + esc(asset.name) + '</b><p>' + (isSaving ? 'Số dư hiện tại ' + money(balance) : fmtQty(asset.quantity) + ' ' + esc(asset.unit)) + ' · cập nhật ' + fmtDate(asset.priceDate) + '</p></div></div>' +
+      '<div class="field"><span>' + (isSaving ? 'Số dư mới của sổ' : 'Giá mới / đơn vị') + '</span><input class="input" id="fPrice" inputmode="numeric" value="' + (presetPrice || (isSaving ? balance : asset.price) || 0) + '"></div>' +
       '<div class="field"><span>Ngày cập nhật</span><input class="input" id="fPriceDate" type="date" value="' + today + '"></div>' +
-      '<p class="form-note">' + icon('info', 16) + '<span>Giá do bạn nhập tay. Cập nhật giá không cần duyệt và không ảnh hưởng số dư.</span></p>';
-    openFeatureSheet('Cập nhật giá', 'Lưu giá thị trường mới cho tài sản.', body,
+      '<p class="form-note">' + icon('info', 16) + '<span>' + (isSaving ? 'Cập nhật số dư sổ không tạo giao dịch rút tiền và không thay đổi quỹ chung.' : 'Giá do bạn nhập tay. Cập nhật giá không cần duyệt và không ảnh hưởng số dư.') + '</span></p>';
+    openFeatureSheet(isSaving ? 'Cập nhật số dư' : 'Cập nhật giá', isSaving ? 'Nhập số tiền đang có trong sổ.' : 'Lưu giá thị trường mới cho tài sản.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--primary" type="button" data-act="save-asset-price">' + icon('check', 17) + 'Lưu giá</button>', 'asset-price-form');
+      '<button class="btn btn--primary" type="button" data-act="save-asset-price">' + icon('check', 17) + (isSaving ? 'Lưu số dư' : 'Lưu giá') + '</button>', 'asset-price-form');
   }
 
   function saveAssetPriceFromForm(btn) {
@@ -2091,7 +2126,7 @@ import * as api from './api.js';
         await refreshData(true);
         closeFeatureSheet();
         openAssetDetail(state.featureId);
-        toast('Đã cập nhật giá');
+        toast(findAsset(state.featureId) && findAsset(state.featureId).type === 'saving' ? 'Đã cập nhật số dư sổ' : 'Đã cập nhật giá');
       } catch (err) { fail(err); }
     });
   }
@@ -2126,9 +2161,47 @@ import * as api from './api.js';
     });
   }
 
+  function openSavingWithdrawalForm(assetId, kind, trade) {
+    var asset = findAsset(assetId);
+    if (!asset || asset.type !== 'saving') return;
+    var balance = assetValue(asset);
+    var reserved = assetReservedSavings(asset, trade && trade.id);
+    var available = Math.max(0, balance - reserved);
+    if (asset.quantity <= 0 || balance <= 0) { toast('Sổ này đã tất toán.', true); return; }
+    if (kind === 'settle' && reserved > 0) { toast('Sổ đang có yêu cầu rút tiền chờ xử lý.', true); return; }
+    if (kind === 'withdraw' && available <= 0) { toast('Số dư sổ đang được giữ cho yêu cầu rút khác.', true); return; }
+    state.featureId = assetId;
+    state.editingAssetTrade = trade ? trade.id : null;
+    var isSettle = kind === 'settle';
+    var amount = trade ? trade.quantity : (isSettle ? balance : '');
+    var source = trade ? trade.source : 'fund';
+    var body = '<div class="detail-summary"><span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(asset.type).color + '">' + icon(assetTypeMeta(asset.type).icon, 18) + '</span>' +
+      '<div><b>' + esc(asset.name) + '</b><p>Số dư hiện tại ' + money(balance) + (isSettle ? '' : ' · còn có thể rút ' + money(available)) + '</p></div></div>' +
+      '<label class="field"><span>' + (isSettle ? 'Số tiền nhận khi tất toán' : 'Số tiền cần rút') + '</span><input class="input" id="fSavingAmount" inputmode="numeric" value="' + esc(String(amount)) + '" placeholder="Nhập số tiền"></label>' +
+      '<label class="field"><span>Ngày thực hiện</span><input class="input" id="fSavingDate" type="date" value="' + (trade ? trade.date : dateInputValue(new Date().toISOString())) + '"></label>' +
+      '<label class="field"><span>Tiền nhận vào đâu?</span><select class="input" id="fSavingSource">' +
+        '<option value="fund"' + (source === 'fund' ? ' selected' : '') + '>Cộng vào quỹ chung</option>' +
+        '<option value="outside"' + (source === 'outside' ? ' selected' : '') + '>Nhận ngoài hệ thống</option></select></label>' +
+      '<label class="field"><span>Người nhận</span><select class="input" id="fSavingPerson">' + memberOptions(trade ? trade.person : state.user) + '</select></label>' +
+      '<label class="field"><span>Ghi chú <span class="opt">(không bắt buộc)</span></span><input class="input" id="fSavingNote" maxlength="160" placeholder="Ví dụ: rút gốc linh hoạt, tất toán đến hạn…" value="' + (trade ? esc(trade.note || '') : '') + '"></label>' +
+      '<p class="form-note">' + icon('info', 16) + '<span>' + (isSettle
+        ? 'Tất toán sẽ đóng sổ. Nếu nhận vào quỹ chung, tiền được cộng vào số dư sau khi yêu cầu được duyệt và xác nhận.'
+        : 'Rút một phần sẽ giảm số dư và vốn gốc của sổ. Nếu nhận vào quỹ chung, tiền được cộng vào số dư sau khi yêu cầu được duyệt và xác nhận.') + '</span></p>';
+    openFeatureSheet(trade ? 'Sửa yêu cầu' : (isSettle ? 'Tất toán sổ' : 'Rút tiền tiết kiệm'),
+      isSettle ? 'Ghi nhận số tiền nhận khi đóng sổ.' : 'Ghi nhận số tiền rút khỏi sổ.', body,
+      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
+      '<button class="btn btn--primary" type="button" data-act="save-asset-trade">' + icon('check', 17) + (trade ? 'Lưu thay đổi' : 'Gửi yêu cầu') + '</button>', 'asset-saving-withdrawal-form');
+    state.featureId = assetId;
+    state.featureTradeKind = kind;
+  }
+
   function openAssetTradeForm(assetId, kind, trade) {
     var asset = findAsset(assetId);
     if (!asset) return;
+    if (asset.type === 'saving' && (kind === 'withdraw' || kind === 'settle')) {
+      openSavingWithdrawalForm(assetId, kind, trade);
+      return;
+    }
     state.featureId = assetId;
     state.editingAssetTrade = trade ? trade.id : null;
     kind = kind || 'buy';
@@ -2168,6 +2241,41 @@ import * as api from './api.js';
     var asset = findAsset(state.featureId);
     var kind = state.featureTradeKind || 'buy';
     if (!asset) return;
+    if (asset.type === 'saving' && (kind === 'withdraw' || kind === 'settle')) {
+      var amount = fieldNumber('fSavingAmount');
+      var savingBalance = assetValue(asset);
+      var savingReserved = assetReservedSavings(asset, state.editingAssetTrade);
+      if (amount <= 0) { toast('Nhập số tiền lớn hơn 0.', true); return; }
+      if (kind === 'withdraw' && amount > savingBalance - savingReserved + 0.5) { toast('Số tiền rút vượt quá số dư còn có thể rút.', true); return; }
+      if (kind === 'settle' && savingReserved > 0.5) { toast('Sổ đang có yêu cầu rút tiền chờ xử lý.', true); return; }
+      var savingValues = {
+        assetId: asset.id, kind: kind, quantity: amount, price: asset.price, fee: 0,
+        date: fieldValue('fSavingDate'), source: fieldValue('fSavingSource'),
+        person: fieldValue('fSavingPerson'), note: fieldValue('fSavingNote').trim(), urgent: false
+      };
+      var savingTradeId = state.editingAssetTrade;
+      runBusy(btn, savingTradeId ? 'Đang lưu…' : 'Đang gửi…', async function () {
+        try {
+          var savingRes;
+          if (savingTradeId) {
+            savingValues.id = savingTradeId;
+            savingRes = await api.updateAssetTrade(savingValues);
+          } else {
+            savingRes = await api.saveAssetTrade(savingValues);
+          }
+          await refreshData(true);
+          closeFeatureSheet();
+          if (savingTradeId) {
+            openAssetDetail(asset.id);
+            toast('Đã cập nhật yêu cầu rút tiền');
+          } else {
+            go('assets');
+            toast(savingRes.trade && savingRes.trade.status === 'done' ? 'Đã ghi nhận rút tiền' : 'Đã gửi yêu cầu để duyệt');
+          }
+        } catch (err) { fail(err); }
+      });
+      return;
+    }
     var qty = Number(fieldValue('fTradeQty').replace(',', '.')) || 0;
     var price = fieldNumber('fTradePrice');
     if (qty <= 0) { toast('Nhập số lượng lớn hơn 0.', true); return; }
@@ -2215,20 +2323,22 @@ import * as api from './api.js';
     var trades = state.data.assetTrades.filter(function (t) { return t.assetId === assetId; })
       .sort(function (a, b) { return atTime(b.date) - atTime(a.date); });
     var prices = (asset.priceHistory || []).slice().reverse();
+    var isSaving = asset.type === 'saving';
     var body = '<div class="asset-detail-head"><span class="asset-icon asset-icon--lg" style="--asset-color:' + meta.color + '">' + icon(meta.icon, 26) + '</span>' +
       '<div class="asset-detail-copy"><h3>' + esc(asset.name) + '</h3><p>' + esc(meta.label) + ' · ' + esc(asset.owner || 'Cả hai') +
       ' · ' + esc(asset.place || 'Chưa ghi nơi giữ') + '</p></div>' +
-      statusChip(asset.status === 'pending' ? 'Chờ mua' : (asset.quantity > 0 ? 'Đang giữ' : 'Đã đóng'), asset.status === 'pending' ? 'wait' : (asset.quantity > 0 ? 'ok' : 'muted')) + '</div>' +
-      '<div class="asset-detail-value"><small>Giá trị hiện tại</small><b data-asset-amount data-value="' + value + '">' + assetValueHtml(value) + '</b>' +
-      '<span class="' + (pl >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + pl + '" data-format="signed">' + assetSignedText(pl) + '</span><span> chưa thực hiện</span></div>' +
+      statusChip(isSaving ? (asset.quantity > 0 ? 'Đang gửi' : 'Đã tất toán') : (asset.status === 'pending' ? 'Chờ mua' : (asset.quantity > 0 ? 'Đang giữ' : 'Đã đóng')), isSaving ? (asset.quantity > 0 ? 'ok' : 'muted') : (asset.status === 'pending' ? 'wait' : (asset.quantity > 0 ? 'ok' : 'muted'))) + '</div>' +
+      '<div class="asset-detail-value"><small>' + (isSaving ? 'Số dư hiện tại' : 'Giá trị hiện tại') + '</small><b data-asset-amount data-value="' + value + '">' + assetValueHtml(value) + '</b>' +
+      '<span class="' + (pl >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + pl + '" data-format="signed">' + assetSignedText(pl) + '</span><span> ' + (isSaving ? 'so với vốn gốc' : 'chưa thực hiện') + '</span></div>' +
       '<div class="detail-kv">' +
+      (isSaving ? '<div><span>Số dư hiện tại</span><b data-asset-amount data-value="' + value + '">' + assetValueHtml(value) + '</b></div>' :
       '<div><span>Số lượng</span><b>' + fmtQty(asset.quantity) + ' ' + esc(asset.unit) + '</b></div>' +
-      '<div><span>Giá / đơn vị</span><b data-asset-amount data-value="' + asset.price + '">' + assetValueHtml(asset.price) + '</b></div>' +
+      '<div><span>Giá / đơn vị</span><b data-asset-amount data-value="' + asset.price + '">' + assetValueHtml(asset.price) + '</b></div>') +
       '<div><span>Giá vốn còn lại</span><b data-asset-amount data-value="' + asset.cost + '">' + assetValueHtml(asset.cost) + '</b></div>' +
       '<div><span>Lãi đã thực hiện</span><b data-asset-amount data-value="' + (asset.realized || 0) + '" data-format="signed">' + assetValueHtml(asset.realized || 0, 'signed') + '</b></div>' +
       '</div>' +
       (asset.note ? '<p class="detail-note">' + esc(asset.note) + '</p>' : '') +
-      '<div class="detail-section"><div class="detail-section-head"><h4>Lịch sử giá</h4><span>Cập nhật ' + fmtDate(asset.priceDate) + '</span></div>' +
+      '<div class="detail-section"><div class="detail-section-head"><h4>' + (isSaving ? 'Lịch sử số dư' : 'Lịch sử giá') + '</h4><span>Cập nhật ' + fmtDate(asset.priceDate) + '</span></div>' +
       '<div class="price-history">' + prices.map(function (p) {
         return '<div><span>' + fmtDate(p.date) + '</span><b data-asset-amount data-value="' + p.price + '">' + assetValueHtml(p.price) + '</b></div>';
       }).join('') + '</div></div>' +
@@ -2236,13 +2346,17 @@ import * as api from './api.js';
       (trades.length ? '<div class="trade-list">' + trades.map(assetTradeCard).join('') + '</div>' : '<p class="section-empty">Chưa có giao dịch.</p>') + '</div>';
 
     var foot = '<button class="btn btn--secondary" type="button" data-act="asset-edit" data-id="' + esc(asset.id) + '">Sửa</button>' +
+      (isSaving ? '<button class="btn btn--secondary" type="button" data-act="asset-price" data-id="' + esc(asset.id) + '">' + icon('pencil', 16) + 'Cập nhật số dư</button>' +
+      (asset.quantity > 0 ? '<button class="btn btn--secondary" type="button" data-act="asset-trade" data-id="' + esc(asset.id) + '" data-kind="withdraw">Rút một phần</button>' +
+      '<button class="btn btn--primary" type="button" data-act="asset-trade" data-id="' + esc(asset.id) + '" data-kind="settle">' + icon('check', 16) + 'Tất toán sổ</button>' : '') +
+      '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-delete" data-id="' + esc(asset.id) + '">Xoá tài sản</button>' :
       '<button class="btn btn--secondary" type="button" data-act="asset-price" data-id="' + esc(asset.id) + '">' + icon('pencil', 16) + 'Cập nhật giá</button>' +
       '<button class="btn btn--secondary" type="button" data-act="asset-trade" data-id="' + esc(asset.id) + '" data-kind="sell">Bán</button>' +
       '<button class="btn btn--primary" type="button" data-act="asset-trade" data-id="' + esc(asset.id) + '" data-kind="buy">' + icon('plus', 16) + 'Mua thêm</button>' +
       '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-trade" data-id="' + esc(asset.id) + '" data-kind="gift_out">Cho / tặng</button>' +
       '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-trade" data-id="' + esc(asset.id) + '" data-kind="loss">Mất / hỏng</button>' +
       '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-adjust" data-id="' + esc(asset.id) + '">Điều chỉnh số lượng</button>' +
-      '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-delete" data-id="' + esc(asset.id) + '">Xoá tài sản</button>';
+      '<button class="btn btn--ghost btn--sm" type="button" data-act="asset-delete" data-id="' + esc(asset.id) + '">Xoá tài sản</button>');
     openFeatureSheet('Chi tiết tài sản', 'Thông tin, lịch sử giá và giao dịch.', body, foot, 'asset-detail');
   }
 
