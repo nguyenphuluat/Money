@@ -435,6 +435,13 @@ import * as api from './api.js';
     var creditUnpaid = purchased.filter(function (e) { return e.paymentMethod === 'credit' && !e.cardPaidAt; }).reduce(function (s, e) { return s + e.amount; }, 0);
     var creditUnpaidCount = purchased.filter(function (e) { return e.paymentMethod === 'credit' && !e.cardPaidAt; }).length;
     var totalOut = deducted.reduce(function (s, e) { return s + e.amount; }, 0);
+    var todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
+    var byToday = function (value) { var d = toDate(value); return !!d && d <= todayEnd; };
+    var totalInToday = data.incomes.reduce(function (s, i) { return byToday(i.date) ? s + i.amount : s; }, 0);
+    var totalOutToday = deducted.reduce(function (s, e) {
+      var deductDay = e.paymentMethod === 'credit' ? e.cardPaidAt : e.purchasedAt;
+      return byToday(deductDay) ? s + e.amount : s;
+    }, 0);
     var pending = data.expenses.filter(function (e) { return e.status === 'pending'; }).reduce(function (s, e) { return s + e.amount; }, 0);
     var approved = data.expenses.filter(function (e) { return e.status === 'approved'; }).reduce(function (s, e) { return s + e.amount; }, 0);
     var now = new Date();
@@ -458,7 +465,7 @@ import * as api from './api.js';
       return e.urgent && e.urgentAck === 'no' && e.urgentBy === me;
     }).length;
     return {
-      totalIn: totalIn, totalOut: totalOut, balance: totalIn - totalOut,
+      totalIn: totalIn, totalOut: totalOut, balance: totalInToday - totalOutToday,
       pending: pending, approved: approved,
       monthIn: monthIn, monthOtherIn: monthOtherIn, monthOut: monthOut, monthDebt: monthDebt,
       monthInCount: monthIncome.filter(isRealIncome).length,
@@ -609,9 +616,13 @@ import * as api from './api.js';
     if (!asset || !isTermAssetType(asset.type)) return 0;
     var months = Math.round(Number(asset.termMonths) || 0);
     var rate = Number(asset.interestRate) || 0;
-    var value = assetValue(asset);
-    if (months <= 0 || rate <= 0 || value <= 0) return 0;
-    return value * rate / 100 * months / 12;
+    if (months <= 0 || rate <= 0) return 0;
+    var base = Number(asset.cost) > 0 ? Number(asset.cost) : assetValue(asset);
+    if (base <= 0) return 0;
+    var remainingDays = daysFromToday(assetMaturity(asset));
+    if (remainingDays === null) return base * rate / 100 * months / 12;
+    if (remainingDays <= 0) return 0;
+    return base * rate / 100 * remainingDays / 365;
   }
 
   function rateInputText(rate) {
@@ -654,7 +665,8 @@ import * as api from './api.js';
       totalCost += Number(a.cost) || 0;
       realized += Number(a.realized) || 0;
     });
-    var cash = compute().balance;
+    var computed = compute();
+    var cash = computed.balance;
     var loans = loanTotals();
     return {
       count: list.filter(function (a) { return a.quantity > 0; }).length,
@@ -663,9 +675,10 @@ import * as api from './api.js';
       unrealized: totalValue - totalCost,
       realized: realized,
       cash: cash,
+      creditUnpaid: computed.creditUnpaid || 0,
       receivable: loans.receivable || 0,
       payable: loans.payable || 0,
-      netWorth: cash + totalValue + (loans.receivable || 0) - (loans.payable || 0)
+      netWorth: cash + totalValue + (loans.receivable || 0) - (loans.payable || 0) - (computed.creditUnpaid || 0)
     };
   }
 
@@ -851,7 +864,7 @@ import * as api from './api.js';
   function actionButtons(e) {
     var me = state.user;
     var out = [];
-    var delBtn = '<button class="btn-icon btn-icon--danger" type="button" data-act="delete-req" data-id="' + e.id + '" aria-label="Xoá yêu cầu ' + esc(e.title) + '">' + icon('trash', 20) + '</button>';
+    var delBtn = (e.assetId || e.childId || e.childRequestId) ? '' : '<button class="btn-icon btn-icon--danger" type="button" data-act="delete-req" data-id="' + e.id + '" aria-label="Xoá yêu cầu ' + esc(e.title) + '">' + icon('trash', 20) + '</button>';
     var canPayOnly = e.status === 'purchased' && !e.assetId && !e.childId && !e.childRequestId;
     var canEdit = (e.requester === me || canPayOnly) && ['pending', 'approved', 'purchased'].indexOf(e.status) !== -1 && !e.loanId;
     var editBtn = canEdit ? '<button class="btn btn--ghost btn--sm" type="button" data-act="edit-expense" data-id="' + e.id + '" aria-label="Sửa yêu cầu ' + esc(e.title) + '">Sửa</button>' : '';
@@ -2010,6 +2023,7 @@ import * as api from './api.js';
       '<span><small>Tài sản</small><b data-asset-amount data-value="' + m.totalValue + '">' + assetValueHtml(m.totalValue) + '</b></span>' +
       '<span><small>Phải thu</small><b data-asset-amount data-value="' + m.receivable + '">' + assetValueHtml(m.receivable) + '</b></span>' +
       '<span><small>Phải trả</small><b data-asset-amount data-value="' + m.payable + '">' + assetValueHtml(m.payable) + '</b></span>' +
+      (m.creditUnpaid ? '<span><small>Nợ thẻ chưa trả</small><b class="is-expense" data-asset-amount data-value="' + m.creditUnpaid + '">' + assetValueHtml(m.creditUnpaid) + '</b></span>' : '') +
       '</div></section>';
 
     html += '<div class="stat-row stat-row--assets">' +
@@ -2063,7 +2077,7 @@ import * as api from './api.js';
       var m = childMetrics(c.id);
       return '<div class="person-report-row"><span class="avatar avatar--c1 avatar--sm">' + esc(initials(c.name)) + '</span>' +
         '<div class="person-text"><p class="person-name">' + esc(c.name) + '</p><p class="person-role">Hạn mức của con</p></div>' +
-        '<div class="person-report-values"><span>Còn ' + money(m.available) + '</span><span class="is-expense">Đã dùng ' + money(m.used) + '</span></div></div>';
+        '<div class="person-report-values"><span>Còn ' + money(m.available) + '</span><span class="is-expense">Đã dùng ' + money(m.activeUsed) + '</span></div></div>';
     }).join('');
     return '<div class="section"><div class="section-head"><h2 class="section-title">Con &amp; hạn mức</h2>' +
       '<button class="section-link" type="button" data-act="nav" data-view="children">Mở mục Con</button></div>' +
@@ -2725,7 +2739,7 @@ import * as api from './api.js';
       '<button class="section-link" type="button" data-act="nav" data-view="assets">Mở tài sản</button></div>' +
       '<div class="card card-pad wealth-mini"><div class="wealth-mini-copy"><span>Tài sản ròng của gia đình</span>' +
       '<b data-asset-amount data-value="' + m.netWorth + '" data-format="signed">' + assetValueHtml(m.netWorth, 'signed') + '</b>' +
-      '<small>Tiền mặt + tài sản + phải thu − phải trả</small></div>' +
+      '<small>Tiền mặt + tài sản + phải thu − phải trả' + (m.creditUnpaid ? ' − nợ thẻ' : '') + '</small></div>' +
       '<div class="wealth-mini-stats"><span><small>Giá trị tài sản</small><b data-asset-amount data-value="' + m.totalValue + '">' + assetValueHtml(m.totalValue) + '</b></span>' +
       '<span><small>Lãi chưa thực hiện</small><b class="' + (m.unrealized >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + m.unrealized + '" data-format="signed">' + assetSignedText(m.unrealized) + '</b></span></div></div></section>';
   }
@@ -2935,13 +2949,13 @@ import * as api from './api.js';
 
   function childCardHtml(child) {
     var m = childMetrics(child.id);
-    var pct = m.total ? Math.min(100, Math.round((m.used / m.total) * 100)) : 0;
+    var pct = m.total ? Math.min(100, Math.round((m.activeUsed / m.total) * 100)) : 0;
     return '<article class="child-card"><div class="child-card-head"><span class="avatar avatar--c' + (state.data.children.indexOf(child) % 6) + '">' + esc(initials(child.name)) + '</span>' +
       '<div><h3>' + esc(child.name) + '</h3><p>' + esc(child.role) + '</p></div>' +
       '<button class="btn btn--ghost btn--sm" type="button" data-act="open-child" data-id="' + esc(child.id) + '">Xem</button></div>' +
       '<div class="child-balance"><span>Còn có thể xin</span><b>' + money(m.available) + '</b></div>' +
       '<div class="child-progress"><span style="width:' + pct + '%"></span></div>' +
-      '<div class="child-card-meta"><span>Đã dùng ' + money(m.used) + '</span><span>Giữ chỗ ' + money(m.reserved) + '</span></div>' +
+      '<div class="child-card-meta"><span>Đã dùng ' + money(m.activeUsed) + '</span><span>Giữ chỗ ' + money(m.reserved) + '</span></div>' +
       '<button class="section-link child-link" type="button" data-act="preview-child" data-id="' + esc(child.id) + '">Xem như con</button></article>';
   }
 
@@ -4020,6 +4034,7 @@ import * as api from './api.js';
       var el = $(sel);
       if (el) el.disabled = payOnly;
     });
+    if (editing && expense.cardPaidAt) $('#expAmount').disabled = true;
 
     var payWrap = $('#expPaymentWrap');
     var cardWrap = $('#expCardWrap');
@@ -4028,6 +4043,12 @@ import * as api from './api.js';
     var unpurchaseWrap = $('#expUnpurchaseWrap');
     if (unpurchaseWrap) {
       unpurchaseWrap.hidden = !(editing && expense.status === 'purchased' && !expense.assetId && !expense.childId && !expense.childRequestId && !expense.cardPaidAt);
+    }
+    var dateWrap = $('#expDateWrap');
+    if (dateWrap) {
+      var showDate = !!(editing && expense.status === 'purchased' && !expense.assetId && !expense.childId && !expense.childRequestId);
+      dateWrap.hidden = !showDate;
+      if (showDate) $('#expDate').value = dateInputValue(expense.purchasedAt);
     }
     if (canPayEdit) {
       if (cardSel) {
@@ -4066,6 +4087,8 @@ import * as api from './api.js';
       notice = 'Người gửi được tính là đã đồng ý. ' + esc(nameOf(otherOf(state.user))) + ' sẽ nhận được yêu cầu để duyệt.';
     } else if (expense.status === 'approved') {
       notice = 'Yêu cầu đã duyệt sẽ quay về Chờ duyệt để ' + esc(nameOf(otherOf(expense.requester))) + ' duyệt lại sau khi lưu.';
+    } else if (expense.status === 'purchased' && expense.cardPaidAt) {
+      notice = 'Khoản này đã trả sao kê ngày ' + fmtDate(expense.cardPaidAt) + ' nên số tiền đã khoá. Vẫn đổi được cách thanh toán nếu cần.';
     } else if (expense.status === 'purchased') {
       notice = 'Đây là khoản đã mua. Nếu đổi số tiền, số dư sẽ được tính lại.';
     } else {
@@ -4237,8 +4260,14 @@ import * as api from './api.js';
       var payChanged = payMethod !== currentMethod || (payMethod === 'credit' && payCard !== (editing.cardId || ''));
       if (payChanged) payPatch = { paymentMethod: payMethod, cardId: payCard };
     }
-    if (payOnly && !payPatch) {
-      toast('Chưa thay đổi cách thanh toán.');
+    var datePatch = null;
+    if (editing && editing.status === 'purchased' && !editing.assetId && !editing.childId && !editing.childRequestId) {
+      var dateVal = $('#expDate') ? $('#expDate').value : '';
+      if (!dateVal) { toast('Chọn ngày mua.', true); return; }
+      if (dateVal !== dateInputValue(editing.purchasedAt)) datePatch = { purchasedAt: dateVal };
+    }
+    if (payOnly && !payPatch && !datePatch) {
+      toast('Chưa thay đổi cách thanh toán hay ngày mua.');
       return;
     }
 
@@ -4249,6 +4278,7 @@ import * as api from './api.js';
             ? { id: editing.id }
             : { id: editing.id, title: title, amount: amount, category: category, reason: reason };
           if (payPatch) { payload.paymentMethod = payPatch.paymentMethod; payload.cardId = payPatch.cardId; }
+          if (datePatch) payload.purchasedAt = datePatch.purchasedAt;
           await api.updateExpense(payload);
           editing.title = title;
           editing.amount = amount;
@@ -4260,6 +4290,8 @@ import * as api from './api.js';
             if (payPatch.paymentMethod !== 'credit') editing.cardPaidAt = '';
             else if (editing.cardId !== payPatch.cardId) editing.cardPaidAt = '';
           }
+
+          if (datePatch) editing.purchasedAt = datePatch.purchasedAt;
 
           if (editing.status === 'approved') {
             var reset = {};
@@ -4540,7 +4572,7 @@ import * as api from './api.js';
 
   function askDeleteExpense(id) {
     var e = findExpense(id);
-    if (!e) return;
+    if (!e || e.assetId || e.childId || e.childRequestId) return;
     openConfirm({
       title: 'Xoá yêu cầu?',
       message: '<b>' + esc(e.title) + '</b> sẽ bị xoá khỏi sổ. Thao tác này không thể hoàn tác.',
@@ -5841,7 +5873,9 @@ import * as api from './api.js';
     }, 0);
     var totalOut = state.data.expenses.reduce(function (s, e) {
       if (e.status !== 'purchased') return s;
-      var d = toDate(e.purchasedAt);
+      var deductDay = e.paymentMethod === 'credit' ? e.cardPaidAt : e.purchasedAt;
+      if (!deductDay) return s;
+      var d = toDate(deductDay);
       return d && d <= bounds.end ? s + e.amount : s;
     }, 0);
     return totalIn - totalOut;
@@ -6085,8 +6119,9 @@ import * as api from './api.js';
       { label: 'Lãi cho vay', value: t.flows.interestIn, kind: 'in' },
       { label: 'Lãi đi vay', value: t.flows.interestOut, kind: 'out' }
     ].filter(function (r) { return r.value > 0; });
+    var flowTotal = flowRows.reduce(function (s, r) { return s + r.value; }, 0);
     html += '<div class="card card-pad report-card"><div class="report-card-head"><h3 class="report-card-title">Dòng tiền vay &amp; khác</h3>' +
-      '<span class="report-card-total">' + money(t.otherIn + t.debt + t.flows.interestIn) + '</span></div>' +
+      '<span class="report-card-total">Tổng phát sinh ' + money(flowTotal) + '</span></div>' +
       (flowRows.length
         ? '<div class="flow-list">' + flowRows.map(function (r) {
             return '<div class="flow-row"><span>' + esc(r.label) + '</span><b class="' +

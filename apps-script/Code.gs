@@ -1008,6 +1008,12 @@ function doDeleteIncome(me, body) {
   var row = findIncome(body.id);
   if (!row) throw new Error('Khoản thu không còn tồn tại.');
   if (str(row.loanId)) throw new Error('Khoản này thuộc sổ vay, xoá trong tab Vay nợ.');
+  if (str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
+    throw new Error('Khoản thu này gắn với tài sản hoặc hạn mức của con nên không xoá được.');
+  }
+  if (['collect', 'borrow', 'loan_interest', 'asset_sell', 'asset_withdraw', 'child_contribution', 'child_refund'].indexOf(str(row.category)) !== -1) {
+    throw new Error('Khoản thu tự sinh từ vay/tài sản/con nên không xoá trực tiếp được.');
+  }
   deleteById('incomes', body.id);
   return { ok: true };
 }
@@ -1068,7 +1074,7 @@ function doUpdateExpense(me, body) {
 
   var isRequester = str(row.requester) === me.id;
   if (!isRequester) {
-    if (status !== 'purchased' || body.paymentMethod === undefined) {
+    if (status !== 'purchased' || (body.paymentMethod === undefined && body.purchasedAt === undefined)) {
       throw new Error('Chỉ người gửi mới sửa được yêu cầu.');
     }
     if (str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
@@ -1086,6 +1092,9 @@ function doUpdateExpense(me, body) {
     };
     if (!patch.title) throw new Error('Nhập tên món cần mua.');
     if (!patch.reason) throw new Error('Nhập lý do mua.');
+    if (status === 'purchased' && str(row.cardPaidAt) && Math.abs(patch.amount - num(row.amount)) > 0.5) {
+      throw new Error('Khoản này đã trả sao kê ngày ' + str(row.cardPaidAt) + ' nên không sửa được số tiền nữa.');
+    }
   }
 
   if (status === 'approved' && isRequester) {
@@ -1114,6 +1123,13 @@ function doUpdateExpense(me, body) {
       patch.cardId = '';
       patch.cardPaidAt = '';
     }
+  }
+
+  if (status === 'purchased' && body.purchasedAt !== undefined) {
+    if (str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
+      throw new Error('Khoản này gắn với tài sản hoặc yêu cầu của con, không sửa ngày mua tại đây.');
+    }
+    patch.purchasedAt = loanDay(body.purchasedAt, 'mua');
   }
 
   if (isRequester && isOn(row.urgent) && str(row.urgentAck)) {
@@ -1326,6 +1342,9 @@ function doDeleteExpense(me, body) {
   var row = findExpense(body.id);
   if (!row) throw new Error('Yêu cầu không còn tồn tại.');
   if (str(row.loanId)) throw new Error('Khoản này thuộc sổ vay, xoá trong tab Vay nợ.');
+  if (str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
+    throw new Error('Khoản này gắn với tài sản hoặc hạn mức của con nên không xoá được. Hãy hoàn tác giao dịch liên quan trong mục Tài sản/Con.');
+  }
   deleteById('expenses', body.id);
   return { ok: true };
 }

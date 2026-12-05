@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <link rel="manifest" href="manifest.json">
   <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="assets/app.min.css?v=20261205k">
+<link rel="stylesheet" href="assets/app.min.css?v=20261205l">
 </head>
 <body>
 
@@ -205,6 +205,11 @@
           <label for="expReason">Lý do</label>
           <textarea class="textarea" id="expReason" name="reason" rows="3" maxlength="240" placeholder="Vì sao cần mua khoản này?" aria-describedby="expReasonErr"></textarea>
           <p class="field-error" id="expReasonErr" hidden></p>
+        </div>
+        <div class="field" id="expDateWrap" hidden>
+          <label for="expDate">Ngày mua</label>
+          <input class="input" id="expDate" name="purchasedAt" type="date">
+          <p class="field-hint">Ngày này dùng để xếp khoản chi vào tháng trong báo cáo và ngân sách.</p>
         </div>
         <div id="expPaymentWrap" hidden>
           <div class="field">
@@ -661,6 +666,6 @@
   <noscript>
     <p style="padding:24px;font-family:sans-serif">Trang này cần JavaScript để chạy prototype. Hãy mở bằng trình duyệt có bật JavaScript.</p>
   </noscript>
-<script type="module" src="assets/app.min.js?v=20261205k"></script>
+<script type="module" src="assets/app.min.js?v=20261205l"></script>
 </body>
 </html>
