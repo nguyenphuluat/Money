@@ -137,6 +137,10 @@ export function purchase(id, values) {
   return post('purchase', Object.assign({ id: id }, values || {}));
 }
 
+export function unpurchaseExpense(id) {
+  return post('unpurchaseExpense', { id: id });
+}
+
 export function urgentPurchase(id, values) {
   return post('urgentPurchase', Object.assign({ id: id }, values || {}));
 }

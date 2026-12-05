@@ -129,6 +129,7 @@ var WRITE_ACTIONS = {
   reject: 1,
   cancel: 1,
   purchase: 1,
+  unpurchaseExpense: 1,
   urgentPurchase: 1,
   urgentAck: 1,
   deleteExpense: 1,
@@ -250,6 +251,7 @@ function dispatch(action, me, body) {
     case 'reject': return doReject(me, body);
     case 'cancel': return doCancel(me, body);
     case 'purchase': return doPurchase(me, body);
+    case 'unpurchaseExpense': return doUnpurchaseExpense(me, body);
     case 'urgentPurchase': return doUrgentPurchase(me, body);
     case 'saveCreditCard': return doSaveCreditCard(me, body);
     case 'deleteCreditCard': return doDeleteCreditCard(me, body);
@@ -1215,6 +1217,39 @@ function doPurchase(me, body) {
     cardPaidAt: pay.cardPaidAt
   });
   return { ok: true, purchasedAt: purchasedAt, paymentMethod: pay.paymentMethod, cardId: pay.cardId, cardPaidAt: pay.cardPaidAt };
+}
+
+function doUnpurchaseExpense(me, body) {
+  nfParent(me);
+  var row = findExpense(body.id);
+  if (!row) throw new Error('Yêu cầu không còn tồn tại.');
+  if (str(row.status) !== 'purchased') throw new Error('Chỉ sửa được khoản đã mua thành chưa mua.');
+  if (str(row.loanId) || str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
+    throw new Error('Khoản này gắn với sổ vay, tài sản hoặc yêu cầu của con nên không sửa trạng thái tại đây.');
+  }
+  if (str(row.cardPaidAt)) throw new Error('Thẻ đã trả sao kê cho khoản này nên không sửa thành chưa mua được nữa.');
+
+  var urgent = isOn(row.urgent);
+  var patch = {
+    status: urgent ? 'pending' : 'approved',
+    purchasedAt: '',
+    paymentMethod: 'cash',
+    cardId: '',
+    cardPaidAt: ''
+  };
+  if (urgent) {
+    var agreed = {};
+    agreed[str(row.requester) || me.id] = true;
+    patch.urgent = '';
+    patch.urgentAt = '';
+    patch.urgentBy = '';
+    patch.urgentAck = '';
+    patch.urgentAckAt = '';
+    patch.urgentAckNote = '';
+    patch.agreed = JSON.stringify(agreed);
+  }
+  updateById('expenses', body.id, patch);
+  return { ok: true, status: patch.status };
 }
 
 function doUrgentPurchase(me, body) {
