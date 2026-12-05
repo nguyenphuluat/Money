@@ -2306,9 +2306,12 @@ function nfSaveAsset(me, body) {
   nfInsert('assets', row);
   var qty = Math.max(0, num(body.quantity));
   if (qty > 0) {
+    var initialInvestment = Math.max(0, num(body.initialInvestment));
+    var tradePrice = body.source === 'outside' && initialInvestment > 0
+      ? initialInvestment / qty : num(body.price);
     var trade = {
       id: nfUuid('trade'), assetId: row.id, kind: body.source === 'gift' ? 'gift_in' : 'buy',
-      quantity: qty, price: num(body.price), fee: num(body.fee), date: nfDay(body.date),
+      quantity: qty, price: tradePrice, fee: num(body.fee), date: nfDay(body.date),
       source: str(body.source) || 'outside', person: str(body.person) || me.id,
       note: str(body.note), status: 'pending',
       agreed: {}, createdBy: me.id, createdAt: now, cashId: ''

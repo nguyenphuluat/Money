@@ -163,6 +163,12 @@ Không cần cấu hình domain gì thêm — Apps Script không kiểm tra orig
 
 ## Dữ liệu trong Sheet
 
+### Nhập tài sản đã sở hữu
+
+- Tài sản đã mua trước khi bắt đầu dùng sổ: chọn **Tiền ngoài sổ**, nhập tổng vốn mua ban đầu và nhập giá hiện tại riêng. Hệ thống tính giá mua bình quân, ghi nhận giá vốn nhưng không trừ số dư tiền mặt.
+- Mua bằng tiền trong sổ: chọn **Quỹ chung**; giao dịch được duyệt rồi mới trừ tiền.
+- Được tặng hoặc không có vốn mua: chọn **Được tặng**. Phí giao dịch (nếu có) vẫn được tính vào giá vốn.
+
 **members**
 
 | id | login | name | role | password (hash) | order |

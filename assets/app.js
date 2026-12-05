@@ -1905,6 +1905,13 @@ import * as api from './api.js';
       placeEl.addEventListener('change', syncPlace);
       if (wrap) wrap.hidden = placeEl.value !== '__custom';
     }
+    var sourceEl = $('#fAssetSource');
+    var investmentWrap = $('#fAssetInitialInvestmentWrap');
+    if (sourceEl && investmentWrap) {
+      var syncInvestment = function () { investmentWrap.hidden = sourceEl.value !== 'outside'; };
+      sourceEl.addEventListener('change', syncInvestment);
+      syncInvestment();
+    }
   }
 
   function openAssetForm() {
@@ -1917,17 +1924,18 @@ import * as api from './api.js';
       '<label class="field"><span>Đơn vị</span><select class="input" id="fAssetUnit">' + unitOptions('gold', 'lượng') + '</select></label>' +
       '<label class="field"><span>Số lượng</span><input class="input" id="fAssetQty" inputmode="decimal" placeholder="1"></label>' +
       '<label class="field"><span>Giá hiện tại / đơn vị</span><input class="input" id="fAssetPrice" inputmode="numeric" placeholder="0"></label>' +
-      '<label class="field"><span>Phí mua</span><input class="input" id="fAssetFee" inputmode="numeric" placeholder="0"></label>' +
+      '<label class="field"><span>Phí mua / giao dịch</span><input class="input" id="fAssetFee" inputmode="numeric" placeholder="0"></label>' +
       '<label class="field"><span>Ngày</span><input class="input" id="fAssetDate" type="date" value="' + today + '"></label>' +
       '<label class="field"><span>Người mua / nhận</span><select class="input" id="fAssetPerson">' + memberOptions() + '</select></label>' +
       '<label class="field"><span>Nguồn hình thành</span><select class="input" id="fAssetSource">' +
       '<option value="fund">Quỹ chung — cần cả hai duyệt</option>' +
       '<option value="outside">Tiền ngoài sổ — không đổi số dư</option>' +
       '<option value="gift">Được tặng / không có vốn — không đổi số dư</option></select></label>' +
+      '<label class="field" id="fAssetInitialInvestmentWrap" hidden><span>Vốn đầu tư ban đầu (tổng)</span><input class="input" id="fAssetInitialInvestment" inputmode="numeric" placeholder="Ví dụ: 580.400"></label>' +
       '<label class="field"><span>Nơi giữ</span><select class="input" id="fAssetPlace">' + placeOptions('') + '</select></label>' +
       '<label class="field" id="fAssetPlaceCustomWrap" hidden><span>Nơi giữ cụ thể</span><input class="input" id="fAssetPlaceCustom" maxlength="60" placeholder="Ví dụ: Két phòng ngủ"></label>' +
       '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fAssetNote" maxlength="160" placeholder="Mục đích, ngày mua, người tặng…"></label>' +
-      '</div><p class="form-note">' + icon('info', 16) + '<span>Đã mua trước khi dùng sổ: chọn Tiền ngoài sổ để ghi nhận giá vốn mà không trừ số dư. Được tặng/không bỏ vốn thì chọn Được tặng. Mua bằng quỹ chung cần cả hai duyệt.</span></p>';
+      '</div><p class="form-note">' + icon('info', 16) + '<span>Đã mua trước khi dùng sổ: chọn Tiền ngoài sổ, nhập tổng vốn ban đầu và giá hiện tại riêng; hệ thống tự tính giá mua trung bình, không trừ số dư. Được tặng/không bỏ vốn thì chọn Được tặng. Mua bằng quỹ chung cần cả hai duyệt.</span></p>';
     openFeatureSheet('Thêm tài sản', 'Ghi nhận tài sản đang sở hữu hoặc tạo yêu cầu mua.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
       '<button class="btn btn--primary" type="button" data-act="save-asset">' + icon('check', 17) + 'Lưu tài sản</button>', 'asset-form');
@@ -1939,7 +1947,8 @@ import * as api from './api.js';
       name: fieldValue('fAssetName').trim(), type: fieldValue('fAssetType'),
       symbol: fieldValue('fAssetSymbol').trim(), owner: fieldValue('fAssetOwner').trim() || 'Cả hai',
       unit: fieldValue('fAssetUnit').trim() || 'đơn vị', quantity: Number(fieldValue('fAssetQty').replace(',', '.')) || 0,
-      price: fieldNumber('fAssetPrice'), fee: fieldNumber('fAssetFee'), date: fieldValue('fAssetDate'),
+      price: fieldNumber('fAssetPrice'), fee: fieldNumber('fAssetFee'),
+      initialInvestment: fieldNumber('fAssetInitialInvestment'), date: fieldValue('fAssetDate'),
       person: fieldValue('fAssetPerson'), source: fieldValue('fAssetSource'),
       place: assetPlaceValue(), note: fieldValue('fAssetNote').trim()
     };
