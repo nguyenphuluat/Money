@@ -854,8 +854,6 @@ import * as api from './api.js';
     var delBtn = '<button class="btn-icon btn-icon--danger" type="button" data-act="delete-req" data-id="' + e.id + '" aria-label="Xoá yêu cầu ' + esc(e.title) + '">' + icon('trash', 20) + '</button>';
     var canPayOnly = e.status === 'purchased' && !e.assetId && !e.childId && !e.childRequestId;
     var canEdit = (e.requester === me || canPayOnly) && ['pending', 'approved', 'purchased'].indexOf(e.status) !== -1 && !e.loanId;
-    var canUnpurchase = canPayOnly && !e.cardPaidAt;
-    var unpurchaseBtn = canUnpurchase ? '<button class="btn btn--ghost btn--sm" type="button" data-act="unpurchase" data-id="' + e.id + '" aria-label="Sửa thành chưa mua">Chưa mua</button>' : '';
     var editBtn = canEdit ? '<button class="btn btn--ghost btn--sm" type="button" data-act="edit-expense" data-id="' + e.id + '" aria-label="Sửa yêu cầu ' + esc(e.title) + '">Sửa</button>' : '';
     var urgentBtn = '<button class="btn btn--urgent btn--sm" type="button" data-act="urgent" data-id="' + e.id + '" aria-label="Chi gấp ' + esc(e.title) + '">' + icon('bolt', 15) + 'Chi gấp</button>';
 
@@ -898,7 +896,6 @@ import * as api from './api.js';
       } else {
         out.push('<span class="req-stamp">Đã mua ' + fmtDate(e.purchasedAt) + '</span>');
       }
-      if (canUnpurchase) out.push(unpurchaseBtn);
       if (canEdit) out.push(editBtn);
       out.push(delBtn);
     } else if (e.status === 'rejected') {
@@ -4028,6 +4025,10 @@ import * as api from './api.js';
     var cardWrap = $('#expCardWrap');
     var cardSel = $('#expCard');
     if (payWrap) payWrap.hidden = !canPayEdit;
+    var unpurchaseWrap = $('#expUnpurchaseWrap');
+    if (unpurchaseWrap) {
+      unpurchaseWrap.hidden = !(editing && expense.status === 'purchased' && !expense.assetId && !expense.childId && !expense.childRequestId && !expense.cardPaidAt);
+    }
     if (canPayEdit) {
       if (cardSel) {
         cardSel.innerHTML = (state.data.creditCards || []).map(function (c) {
@@ -6850,6 +6851,7 @@ import * as api from './api.js';
         case 'cancel': askCancel(id); break;
         case 'delete-req': askDeleteExpense(id); break;
         case 'unpurchase': askUnpurchase(id); break;
+        case 'unpurchase-current': askUnpurchase(state.editingExpense); break;
         case 'delete-income': closeDialog($('#incomeMenu')); askDeleteIncome(id); break;
         case 'save-name':
           var nameInput = $('#accName');

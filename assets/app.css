@@ -717,6 +717,11 @@ body.is-busy { cursor: progress; }
   font-size: var(--text-caption); line-height: 1.5;
 }
 .form-note .od-icon { margin-top: 1px; }
+.exp-unpurchase { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0 2px; margin-top: 4px; border-top: 1px solid var(--line); }
+.exp-unpurchase[hidden] { display: none; }
+.exp-unpurchase b { font-size: var(--text-control); }
+.exp-unpurchase p { margin: 2px 0 0; font-size: var(--text-caption); color: var(--muted); line-height: 1.45; }
+.exp-unpurchase .btn { flex: none; }
 
 /* ===== Forgot password ===== */
 .forgot-fields { display: grid; gap: 16px; }

@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <link rel="manifest" href="manifest.json">
   <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="assets/app.min.css?v=20261205i">
+<link rel="stylesheet" href="assets/app.min.css?v=20261205j">
 </head>
 <body>
 
@@ -227,6 +227,13 @@
             <label for="expCard">Thẻ tín dụng</label>
             <select class="input" id="expCard" name="cardId"></select>
           </div>
+        </div>
+        <div class="exp-unpurchase" id="expUnpurchaseWrap" hidden>
+          <div>
+            <b>Đã mua rồi?</b>
+            <p>Lỡ bấm nhầm “Đã mua” thì sửa thành chưa mua tại đây.</p>
+          </div>
+          <button class="btn btn--ghost" type="button" data-act="unpurchase-current">Chưa mua</button>
         </div>
         <div class="form-note" id="expNotice"></div>
       </div>
@@ -654,7 +661,7 @@
   <noscript>
     <p style="padding:24px;font-family:sans-serif">Trang này cần JavaScript để chạy prototype. Hãy mở bằng trình duyệt có bật JavaScript.</p>
   </noscript>
-<script type="module" src="assets/app.min.js?v=20261205i"></script>
+<script type="module" src="assets/app.min.js?v=20261205j"></script>
 </body>
 </html>
 
