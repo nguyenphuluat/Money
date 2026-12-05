@@ -27,10 +27,11 @@ var TABS = {
              'status', 'agreed', 'approvedAt', 'purchasedAt', 'rejectedBy', 'rejectedAt',
              'cancelledBy', 'cancelledAt', 'cancelReason', 'rejectNote',
              'urgent', 'urgentAt', 'urgentBy', 'urgentAck', 'urgentAckAt', 'urgentAckNote',
-             'loanId', 'assetId', 'childId', 'childRequestId'],
+             'loanId', 'assetId', 'childId', 'childRequestId',
+             'paymentMethod', 'cardId', 'cardPaidAt'],
   assets: ['id', 'name', 'type', 'symbol', 'owner', 'unit', 'place', 'note',
            'quantity', 'cost', 'price', 'priceDate', 'status', 'realized', 'priceHistory',
-           'createdAt', 'createdBy'],
+           'createdAt', 'createdBy', 'termMonths', 'startDate', 'interestRate'],
   assetTrades: ['id', 'assetId', 'kind', 'quantity', 'price', 'fee', 'date', 'source',
                 'person', 'note', 'status', 'agreed', 'urgent', 'urgentBy', 'urgentAt',
                 'urgentAck', 'urgentAckBy', 'urgentAckAt', 'urgentAckNote',
@@ -58,7 +59,8 @@ var TABS = {
                  'createdBy', 'createdAt', 'cashId'],
   loanInterests: ['id', 'loanId', 'amount', 'date', 'note', 'mode',
                   'createdBy', 'createdAt', 'cashId'],
-  budgets: ['category', 'amount', 'updatedAt', 'updatedBy']
+  budgets: ['category', 'amount', 'updatedAt', 'updatedBy'],
+  creditCards: ['id', 'bank', 'name', 'last4', 'owner', 'statementDay', 'dueDay', 'note', 'active', 'createdAt', 'createdBy']
 };
 
 var EXPENSE_MANUAL_CATEGORIES = [
@@ -169,7 +171,10 @@ var WRITE_ACTIONS = {
   saveChild: 1,
   setChildActive: 1,
   changeChildPassword: 1,
-  setChildPassword: 1
+  setChildPassword: 1,
+  saveCreditCard: 1,
+  deleteCreditCard: 1,
+  payCreditCardStatement: 1
 };
 
 var CHILD_ACTIONS = {
@@ -246,6 +251,9 @@ function dispatch(action, me, body) {
     case 'cancel': return doCancel(me, body);
     case 'purchase': return doPurchase(me, body);
     case 'urgentPurchase': return doUrgentPurchase(me, body);
+    case 'saveCreditCard': return doSaveCreditCard(me, body);
+    case 'deleteCreditCard': return doDeleteCreditCard(me, body);
+    case 'payCreditCardStatement': return doPayCreditCardStatement(me, body);
     case 'urgentAck': return doUrgentAck(me, body);
     case 'deleteExpense': return doDeleteExpense(me, body);
     case 'addLoan': return doAddLoan(me, body);
@@ -908,7 +916,10 @@ function doList(me) {
         loanId: str(r.loanId),
         assetId: str(r.assetId),
         childId: str(r.childId),
-        childRequestId: str(r.childRequestId)
+        childRequestId: str(r.childRequestId),
+        paymentMethod: str(r.paymentMethod) === 'credit' ? 'credit' : 'cash',
+        cardId: str(r.cardId),
+        cardPaidAt: isoValue(r.cardPaidAt)
       };
     }),
     loans: readRows(sheet('loans')).map(function (r) {
@@ -924,6 +935,13 @@ function doList(me) {
         amount: num(r.amount),
         updatedAt: isoValue(r.updatedAt),
         updatedBy: str(r.updatedBy)
+      };
+    }),
+    creditCards: readRows(sheet('creditCards')).map(function (r) {
+      return {
+        id: str(r.id), bank: str(r.bank), name: str(r.name), last4: str(r.last4),
+        owner: str(r.owner), statementDay: num(r.statementDay), dueDay: num(r.dueDay),
+        note: str(r.note), active: isOn(r.active), createdBy: str(r.createdBy)
       };
     }),
     audit: []
@@ -1056,6 +1074,26 @@ function doUpdateExpense(me, body) {
     patch.approvedAt = '';
   }
 
+  if (status === 'purchased' && body.paymentMethod !== undefined) {
+    if (str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
+      throw new Error('Khoản này gắn với tài sản hoặc yêu cầu của con, không đổi cách thanh toán tại đây.');
+    }
+    var method = str(body.paymentMethod) === 'credit' ? 'credit' : 'cash';
+    if (method === 'credit') {
+      var card = body.cardId ? nfFind('creditCards', str(body.cardId)) : null;
+      if (!card) throw new Error('Chọn thẻ tín dụng đã lưu.');
+      if (!isOn(card.active) && str(row.cardId) !== str(card.id)) throw new Error('Thẻ này đã ngừng dùng. Chọn thẻ khác.');
+      patch.paymentMethod = 'credit';
+      patch.cardId = str(card.id);
+      // Đổi sang thẻ khác thì khoản này coi như chưa trả sao kê trên thẻ mới.
+      if (str(row.cardId) !== str(card.id)) patch.cardPaidAt = '';
+    } else {
+      patch.paymentMethod = 'cash';
+      patch.cardId = '';
+      patch.cardPaidAt = '';
+    }
+  }
+
   if (isOn(row.urgent) && str(row.urgentAck)) {
     patch.urgentAck = '';
     patch.urgentAckAt = '';
@@ -1132,17 +1170,31 @@ function doCancel(me, body) {
   return { ok: true, cancelledAt: cancelledAt, cancelReason: reason };
 }
 
+function nfPaymentPatch(body) {
+  var method = str(body.paymentMethod) === 'credit' ? 'credit' : 'cash';
+  if (method !== 'credit') return { paymentMethod: 'cash', cardId: '', cardPaidAt: '' };
+  var cardId = str(body.cardId);
+  var card = cardId ? nfFind('creditCards', cardId) : null;
+  if (!card) throw new Error('Chọn thẻ tín dụng đã lưu.');
+  if (!isOn(card.active)) throw new Error('Thẻ này đã ngừng dùng. Chọn thẻ khác.');
+  return { paymentMethod: 'credit', cardId: str(card.id), cardPaidAt: '' };
+}
+
 function doPurchase(me, body) {
   var row = findExpense(body.id);
   if (!row) throw new Error('Yêu cầu không còn tồn tại.');
   if (str(row.status) !== 'approved') throw new Error('Chỉ ghi nhận đã mua khi yêu cầu đã được duyệt.');
 
   var purchasedAt = nowIso();
+  var pay = nfPaymentPatch(body);
   updateById('expenses', body.id, {
     status: 'purchased',
-    purchasedAt: purchasedAt
+    purchasedAt: purchasedAt,
+    paymentMethod: pay.paymentMethod,
+    cardId: pay.cardId,
+    cardPaidAt: pay.cardPaidAt
   });
-  return { ok: true, purchasedAt: purchasedAt };
+  return { ok: true, purchasedAt: purchasedAt, paymentMethod: pay.paymentMethod, cardId: pay.cardId, cardPaidAt: pay.cardPaidAt };
 }
 
 function doUrgentPurchase(me, body) {
@@ -1155,7 +1207,10 @@ function doUrgentPurchase(me, body) {
       ok: true,
       duplicate: true,
       purchasedAt: isoValue(row.purchasedAt),
-      urgentAt: isoValue(row.urgentAt)
+      urgentAt: isoValue(row.urgentAt),
+      paymentMethod: str(row.paymentMethod) === 'credit' ? 'credit' : 'cash',
+      cardId: str(row.cardId),
+      cardPaidAt: isoValue(row.cardPaidAt)
     };
   }
   if (status !== 'pending') throw new Error('Chỉ chi gấp được yêu cầu đang chờ duyệt.');
@@ -1164,6 +1219,7 @@ function doUrgentPurchase(me, body) {
   agreed[me.id] = true;
 
   var urgentAt = nowIso();
+  var pay = nfPaymentPatch(body);
   updateById('expenses', body.id, {
     status: 'purchased',
     purchasedAt: urgentAt,
@@ -1173,9 +1229,12 @@ function doUrgentPurchase(me, body) {
     urgentAck: '',
     urgentAckAt: '',
     urgentAckNote: '',
+    paymentMethod: pay.paymentMethod,
+    cardId: pay.cardId,
+    cardPaidAt: pay.cardPaidAt,
     agreed: JSON.stringify(agreed)
   });
-  return { ok: true, purchasedAt: urgentAt, urgentAt: urgentAt };
+  return { ok: true, purchasedAt: urgentAt, urgentAt: urgentAt, paymentMethod: pay.paymentMethod, cardId: pay.cardId, cardPaidAt: pay.cardPaidAt };
 }
 
 function doUrgentAck(me, body) {
@@ -1214,6 +1273,63 @@ function doDeleteExpense(me, body) {
   if (str(row.loanId)) throw new Error('Khoản này thuộc sổ vay, xoá trong tab Vay nợ.');
   deleteById('expenses', body.id);
   return { ok: true };
+}
+
+function doSaveCreditCard(me, body) {
+  nfParent(me);
+  var bank = str(body.bank).trim().slice(0, 40);
+  var name = str(body.name).trim().slice(0, 40);
+  var last4 = str(body.last4).replace(/[^\d]/g, '').slice(-4);
+  if (!bank) throw new Error('Nhập ngân hàng.');
+  if (last4.length !== 4) throw new Error('Nhập đúng 4 số cuối của thẻ. Không nhập đủ số thẻ hay CVV.');
+  var owner = str(body.owner);
+  if (owner && memberIds().indexOf(owner) === -1) owner = me.id;
+  var statementDay = Math.min(28, Math.max(0, Math.floor(num(body.statementDay)) || 0));
+  var dueDay = Math.min(28, Math.max(0, Math.floor(num(body.dueDay)) || 0));
+  var note = str(body.note).trim().slice(0, 120);
+  if (body.id) {
+    var existing = nfFind('creditCards', body.id);
+    if (!existing) throw new Error('Thẻ không còn tồn tại.');
+    var active = body.active === undefined ? existing.active : (body.active ? '1' : '');
+    var patch = { bank: bank, name: name, last4: last4, owner: owner || me.id, statementDay: statementDay, dueDay: dueDay, note: note, active: active };
+    nfPatch('creditCards', existing.id, patch);
+    return { ok: true, card: Object.assign({}, existing, patch) };
+  }
+  var row = {
+    id: nfUuid('card'), bank: bank, name: name, last4: last4, owner: owner || me.id,
+    statementDay: statementDay, dueDay: dueDay, note: note, active: '1',
+    createdAt: nfNow(), createdBy: me.id
+  };
+  nfInsert('creditCards', row);
+  return { ok: true, card: row };
+}
+
+function doDeleteCreditCard(me, body) {
+  nfParent(me);
+  var card = nfFind('creditCards', body.id);
+  if (!card) throw new Error('Thẻ không còn tồn tại.');
+  var used = readRows(sheet('expenses')).some(function (r) { return str(r.cardId) === str(card.id); });
+  if (used) throw new Error('Thẻ đã có khoản chi gắn vào nên không xoá được. Hãy sửa thẻ hoặc đặt trạng thái Ngừng dùng.');
+  deleteById('creditCards', card.id);
+  return { ok: true };
+}
+
+function doPayCreditCardStatement(me, body) {
+  nfParent(me);
+  var card = nfFind('creditCards', body.id);
+  if (!card) throw new Error('Thẻ không còn tồn tại.');
+  var paidAt = nfDay(body.date);
+  var count = 0;
+  var amount = 0;
+  readRows(sheet('expenses')).forEach(function (r) {
+    if (str(r.cardId) === str(card.id) && str(r.status) === 'purchased' &&
+        str(r.paymentMethod) === 'credit' && !str(r.cardPaidAt)) {
+      updateById('expenses', r.id, { cardPaidAt: paidAt });
+      count++;
+      amount += num(r.amount);
+    }
+  });
+  return { ok: true, count: count, amount: amount, cardPaidAt: paidAt };
 }
 
 /* =========================== LOANS ============================ */
@@ -1758,16 +1874,18 @@ function doSaveMember(me, body) {
 
 var NF_CACHE = {};
 var NF_NUM = {
-  assets: ['quantity', 'cost', 'price', 'realized'],
+  assets: ['quantity', 'cost', 'price', 'realized', 'termMonths', 'interestRate'],
   assetTrades: ['quantity', 'price', 'fee', 'qtyDelta', 'costDelta', 'realizedDelta', 'realized'],
   allowances: ['amount', 'used'],
   childRequests: ['amount'],
-  contributions: ['amount']
+  contributions: ['amount'],
+  creditCards: ['statementDay', 'dueDay']
 };
 var NF_BOOL = {
   assetTrades: ['urgent', 'undone'],
   children: ['active'],
-  childRequests: ['urgent', 'overLimit']
+  childRequests: ['urgent', 'overLimit'],
+  creditCards: ['active']
 };
 var NF_JSON = {
   assets: ['priceHistory'],
@@ -2166,6 +2284,10 @@ function nfParentExtras() {
 
 function nfAssetById(id) { return nfFind('assets', id); }
 
+function isTermAssetType(type) {
+  return type === 'saving' || type === 'depositCert';
+}
+
 function nfReserved(assetId, excludeId) {
   return nfAll('assetTrades').filter(function (t) {
     return str(t.assetId) === String(assetId) && str(t.id) !== String(excludeId) &&
@@ -2186,6 +2308,12 @@ function nfReservedSavings(assetId, excludeId) {
   });
   if (pending.some(function (t) { return t.kind === 'settle'; })) return nfAssetValue(asset);
   return pending.reduce(function (sum, t) { return sum + num(t.quantity); }, 0);
+}
+
+function nfIntegerQty(type, unit) {
+  if (type === 'vehicle' || type === 'depositCert') return true;
+  if (type === 'realestate' && unit === 'căn') return true;
+  return false;
 }
 
 function nfCashExpense(o) {
@@ -2335,12 +2463,23 @@ function nfSaveAsset(me, body) {
   if (body.id) {
     var asset = nfAssetById(body.id);
     if (!asset) throw nfError('Tài sản không còn tồn tại.');
-    ['name', 'type', 'symbol', 'owner', 'unit', 'place', 'note'].forEach(function (k) {
+    ['name', 'symbol', 'owner', 'place', 'note'].forEach(function (k) {
       if (body[k] !== undefined) asset[k] = str(body[k]);
     });
+    // Loại không đổi sau khi tạo; đơn vị chỉ đổi khi chưa có số lượng (tránh lệch vốn).\n    if (body.unit !== undefined && !(num(asset.quantity) > 0)) asset.unit = str(body.unit);
     if (body.price !== undefined && num(body.price) >= 0) {
       asset.price = num(body.price);
       asset.priceDate = nfDay(body.date || asset.priceDate);
+    }
+    if (isTermAssetType(asset.type) && body.termMonths !== undefined) {
+      var term = Math.max(0, Math.min(120, Math.round(num(body.termMonths))));
+      var start = str(body.startDate);
+      if (start && !validDay(start)) throw nfError('Ngày gửi không hợp lệ.');
+      var rate = num(body.interestRate);
+      if (!(rate >= 0) || rate > 30) throw nfError('Lãi suất phải từ 0 đến 30 %/năm.');
+      asset.termMonths = term;
+      asset.startDate = start ? nfDay(start) : '';
+      asset.interestRate = rate;
     }
     nfPatch('assets', asset.id, asset);
     return { ok: true, asset: asset };
@@ -2353,10 +2492,22 @@ function nfSaveAsset(me, body) {
     place: str(body.place), note: str(body.note),
     status: body.source === 'fund' ? 'pending' : 'holding', realized: 0,
     priceHistory: [{ date: nfDay(body.date), price: num(body.price) }],
+    termMonths: 0, startDate: '', interestRate: 0,
     createdAt: now, createdBy: me.id
   };
+  if (isTermAssetType(type)) {
+    var newTerm = Math.max(0, Math.min(120, Math.round(num(body.termMonths))));
+    var newStart = str(body.startDate);
+    if (newStart && !validDay(newStart)) throw nfError('Ngày gửi không hợp lệ.');
+    var newRate = num(body.interestRate);
+    if (!(newRate >= 0) || newRate > 30) throw nfError('Lãi suất phải từ 0 đến 30 %/năm.');
+    row.termMonths = newTerm;
+    row.startDate = newStart ? nfDay(newStart) : '';
+    row.interestRate = newRate;
+  }
   nfInsert('assets', row);
   var qty = Math.max(0, num(body.quantity));
+  if (nfIntegerQty(type, str(body.unit)) && Math.abs(qty - Math.round(qty)) > 1e-9) throw nfError('Số lượng phải là số nguyên.');
   if (qty > 0) {
     var initialInvestment = Math.max(0, num(body.initialInvestment));
     var tradePrice = body.source === 'outside' && initialInvestment > 0
@@ -2439,6 +2590,7 @@ function nfAdjustAssetQuantity(me, body) {
   if (asset.type === 'saving') throw nfError('Sổ tiết kiệm được điều chỉnh bằng số dư, không điều chỉnh số lượng.');
   var target = Number(body.quantity);
   if (!isFinite(target) || target < 0) throw nfError('Số lượng điều chỉnh không hợp lệ.');
+  if (nfIntegerQty(asset.type, asset.unit) && Math.abs(target - Math.round(target)) > 1e-9) throw nfError('Số lượng ' + asset.unit + ' phải là số nguyên.');
   var current = num(asset.quantity);
   if (target === current) throw nfError('Số lượng chưa thay đổi.');
   if (target < nfReserved(asset.id)) throw nfError('Số lượng không thể nhỏ hơn phần đang giữ chỗ để bán.');
@@ -2483,6 +2635,8 @@ function nfSaveAssetTrade(me, body) {
   if (asset.type === 'saving' && kind !== 'withdraw' && kind !== 'settle') throw nfError('Sổ tiết kiệm cần dùng chức năng rút hoặc tất toán.');
   var qty = num(body.quantity);
   if (qty <= 0) throw nfError('Nhập số lượng lớn hơn 0.');
+  if (nfIntegerQty(asset.type, asset.unit) && Math.abs(qty - Math.round(qty)) > 1e-9) throw nfError('Số lượng ' + asset.unit + ' phải là số nguyên.');
+  if ((kind === 'buy' || kind === 'sell') && num(body.price) <= 0) throw nfError('Nhập đơn giá lớn hơn 0.');
   if (asset.type === 'saving') {
     var balance = nfAssetValue(asset);
     var reserved = nfReservedSavings(asset.id);
@@ -2528,6 +2682,8 @@ function nfUpdateAssetTrade(me, body) {
   if (!asset) throw nfError('Tài sản không còn tồn tại.');
   var qty = num(body.quantity);
   if (qty <= 0) throw nfError('Nhập số lượng lớn hơn 0.');
+  if (nfIntegerQty(asset.type, asset.unit) && Math.abs(qty - Math.round(qty)) > 1e-9) throw nfError('Số lượng ' + asset.unit + ' phải là số nguyên.');
+  if ((trade.kind === 'buy' || trade.kind === 'sell') && num(body.price) <= 0) throw nfError('Nhập đơn giá lớn hơn 0.');
   if ((trade.kind === 'withdraw' || trade.kind === 'settle') && asset.type !== 'saving') throw nfError('Chỉ sổ tiết kiệm mới hỗ trợ rút hoặc tất toán.');
   if (asset.type === 'saving' && trade.kind !== 'withdraw' && trade.kind !== 'settle') throw nfError('Sổ tiết kiệm cần dùng chức năng rút hoặc tất toán.');
   if (asset.type === 'saving') {

@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <link rel="manifest" href="manifest.json">
   <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="assets/app.min.css?v=20261205d">
+<link rel="stylesheet" href="assets/app.min.css?v=20261205f">
 </head>
 <body>
 
@@ -205,6 +205,20 @@
           <label for="expReason">Lý do</label>
           <textarea class="textarea" id="expReason" name="reason" rows="3" maxlength="240" placeholder="Vì sao cần mua khoản này?" aria-describedby="expReasonErr"></textarea>
           <p class="field-error" id="expReasonErr" hidden></p>
+        </div>
+        <div id="expPaymentWrap" hidden>
+          <div class="field">
+            <label for="expPayment">Thanh toán bằng</label>
+            <select class="input" id="expPayment" name="paymentMethod">
+              <option value="cash">Tiền mặt / số dư (trừ ngay)</option>
+              <option value="credit">Thẻ tín dụng (trừ khi trả sao kê)</option>
+            </select>
+            <p class="field-hint" id="expPaymentHint">Đổi cách thanh toán sẽ tính lại số dư ngay.</p>
+          </div>
+          <div class="field" id="expCardWrap" hidden>
+            <label for="expCard">Thẻ tín dụng</label>
+            <select class="input" id="expCard" name="cardId"></select>
+          </div>
         </div>
         <div class="form-note" id="expNotice"></div>
       </div>
@@ -632,7 +646,7 @@
   <noscript>
     <p style="padding:24px;font-family:sans-serif">Trang này cần JavaScript để chạy prototype. Hãy mở bằng trình duyệt có bật JavaScript.</p>
   </noscript>
-<script type="module" src="assets/app.min.js?v=20261205d"></script>
+<script type="module" src="assets/app.min.js?v=20261205f"></script>
 </body>
 </html>
 

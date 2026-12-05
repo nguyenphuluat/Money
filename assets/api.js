@@ -133,12 +133,12 @@ export function cancel(id, reason) {
   return post('cancel', { id: id, reason: reason || '' });
 }
 
-export function purchase(id) {
-  return post('purchase', { id: id });
+export function purchase(id, values) {
+  return post('purchase', Object.assign({ id: id }, values || {}));
 }
 
-export function urgentPurchase(id) {
-  return post('urgentPurchase', { id: id });
+export function urgentPurchase(id, values) {
+  return post('urgentPurchase', Object.assign({ id: id }, values || {}));
 }
 
 export function urgentAck(id, ok, note) {
@@ -317,4 +317,16 @@ export function changeChildPassword(current, password) {
 
 export function setChildPassword(childId, password) {
   return post('setChildPassword', { childId: childId, password: password });
+}
+
+export function saveCreditCard(values) {
+  return post('saveCreditCard', values);
+}
+
+export function deleteCreditCard(id) {
+  return post('deleteCreditCard', { id: id });
+}
+
+export function payCreditCardStatement(cardId, date) {
+  return post('payCreditCardStatement', { cardId: cardId, date: date });
 }
