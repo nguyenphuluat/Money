@@ -493,6 +493,7 @@ import * as api from './api.js';
     stock: { label: 'Chứng khoán', icon: 'stock', color: 'var(--chart-4)' },
     fund: { label: 'Chứng chỉ quỹ', icon: 'fund', color: 'var(--chart-2)' },
     saving: { label: 'Tiết kiệm', icon: 'saving', color: 'var(--chart-9)' },
+    depositCert: { label: 'Chứng chỉ tiền gửi', icon: 'saving', color: 'var(--chart-8)' },
     crypto: { label: 'Crypto', icon: 'crypto', color: 'var(--chart-5)' },
     vehicle: { label: 'Xe / tài sản lớn', icon: 'vehicle', color: 'var(--chart-6)' },
     other: { label: 'Khác', icon: 'assets', color: 'var(--chart-7)' }
@@ -1736,9 +1737,9 @@ import * as api from './api.js';
       '<article class="stat-card"><span class="stat-label">Giá trị hiện tại</span>' +
       '<span class="stat-value" data-asset-amount data-value="' + m.totalValue + '">' + assetValueHtml(m.totalValue) + '</span>' +
       '<span class="stat-sub">' + m.count + ' tài sản đang giữ</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Vốn còn lại</span>' +
+      '<article class="stat-card"><span class="stat-label">Giá vốn còn lại</span>' +
       '<span class="stat-value" data-asset-amount data-value="' + m.totalCost + '">' + assetValueHtml(m.totalCost) + '</span>' +
-      '<span class="stat-sub">Theo bình quân gia quyền</span></article>' +
+      '<span class="stat-sub">Giá vốn của tài sản đang giữ · không trừ số dư tiền</span></article>' +
       '<article class="stat-card"><span class="stat-label">Lãi chưa thực hiện</span>' +
       '<span class="stat-value ' + (m.unrealized >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + m.unrealized + '" data-format="signed">' + assetValueHtml(m.unrealized, 'signed') + '</span>' +
       '<span class="stat-sub">Giá hiện tại − vốn còn lại</span></article>' +
@@ -1839,6 +1840,7 @@ import * as api from './api.js';
     stock: ['cổ phần'],
     fund: ['CCQ'],
     saving: ['khoản', 'sổ'],
+    depositCert: ['chứng chỉ', 'sổ'],
     crypto: ['BTC', 'ETH', 'coin'],
     vehicle: ['xe', 'chiếc'],
     other: ['đơn vị', 'món']
@@ -1921,11 +1923,11 @@ import * as api from './api.js';
       '<label class="field"><span>Nguồn hình thành</span><select class="input" id="fAssetSource">' +
       '<option value="fund">Quỹ chung — cần cả hai duyệt</option>' +
       '<option value="outside">Tiền ngoài sổ — không đổi số dư</option>' +
-      '<option value="gift">Được tặng / có sẵn — không đổi số dư</option></select></label>' +
+      '<option value="gift">Được tặng / không có vốn — không đổi số dư</option></select></label>' +
       '<label class="field"><span>Nơi giữ</span><select class="input" id="fAssetPlace">' + placeOptions('') + '</select></label>' +
       '<label class="field" id="fAssetPlaceCustomWrap" hidden><span>Nơi giữ cụ thể</span><input class="input" id="fAssetPlaceCustom" maxlength="60" placeholder="Ví dụ: Két phòng ngủ"></label>' +
       '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fAssetNote" maxlength="160" placeholder="Mục đích, ngày mua, người tặng…"></label>' +
-      '</div><p class="form-note">' + icon('info', 16) + '<span>Nếu chọn quỹ chung, tài sản chỉ được tính sau khi cả hai duyệt và xác nhận đã mua. Tiền ngoài sổ và được tặng không làm đổi số dư.</span></p>';
+      '</div><p class="form-note">' + icon('info', 16) + '<span>Đã mua trước khi dùng sổ: chọn Tiền ngoài sổ để ghi nhận giá vốn mà không trừ số dư. Được tặng/không bỏ vốn thì chọn Được tặng. Mua bằng quỹ chung cần cả hai duyệt.</span></p>';
     openFeatureSheet('Thêm tài sản', 'Ghi nhận tài sản đang sở hữu hoặc tạo yêu cầu mua.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
       '<button class="btn btn--primary" type="button" data-act="save-asset">' + icon('check', 17) + 'Lưu tài sản</button>', 'asset-form');
@@ -2213,7 +2215,7 @@ import * as api from './api.js';
       '<div class="detail-kv">' +
       '<div><span>Số lượng</span><b>' + fmtQty(asset.quantity) + ' ' + esc(asset.unit) + '</b></div>' +
       '<div><span>Giá / đơn vị</span><b data-asset-amount data-value="' + asset.price + '">' + assetValueHtml(asset.price) + '</b></div>' +
-      '<div><span>Vốn còn lại</span><b data-asset-amount data-value="' + asset.cost + '">' + assetValueHtml(asset.cost) + '</b></div>' +
+      '<div><span>Giá vốn còn lại</span><b data-asset-amount data-value="' + asset.cost + '">' + assetValueHtml(asset.cost) + '</b></div>' +
       '<div><span>Lãi đã thực hiện</span><b data-asset-amount data-value="' + (asset.realized || 0) + '" data-format="signed">' + assetValueHtml(asset.realized || 0, 'signed') + '</b></div>' +
       '</div>' +
       (asset.note ? '<p class="detail-note">' + esc(asset.note) + '</p>' : '') +
@@ -5584,7 +5586,7 @@ import * as api from './api.js';
 
   function exportAssets() {
     var header = ['Tên', 'Loại', 'Mã', 'Người đứng tên', 'Đơn vị', 'Số lượng', 'Giá hiện tại',
-      'Giá trị hiện tại', 'Vốn còn lại', 'Lãi chưa thực hiện', 'Lãi đã thực hiện', 'Nơi giữ', 'Trạng thái'];
+      'Giá trị hiện tại', 'Giá vốn còn lại', 'Lãi chưa thực hiện', 'Lãi đã thực hiện', 'Nơi giữ', 'Trạng thái'];
     var rows = state.data.assets.map(function (a) {
       return [a.name, assetTypeMeta(a.type).label, a.symbol || '', a.owner || '', a.unit, a.quantity,
         a.price, assetValue(a), a.cost, assetUnrealized(a), a.realized || 0, a.place || '',
