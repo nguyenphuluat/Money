@@ -744,15 +744,107 @@ import * as api from './api.js';
     el.innerHTML = icon(isError ? 'alert' : 'check', 16) + '<span>' + esc(message) + '</span>';
     el.classList.toggle('is-error', Boolean(isError));
     el.hidden = false;
+    if (el.showPopover) {
+      try { if (!el.matches(':popover-open')) el.showPopover(); } catch (e) {}
+    }
     requestAnimationFrame(function () { el.classList.add('is-visible'); });
     toastTimer = setTimeout(function () {
       el.classList.remove('is-visible');
-      toastHideTimer = setTimeout(function () { el.hidden = true; }, 220);
+      toastHideTimer = setTimeout(function () {
+        if (el.hidePopover) { try { el.hidePopover(); } catch (e) {} }
+        el.hidden = true;
+      }, 220);
     }, 3200);
   }
+
+  function activeSheet() {
+    var list = document.querySelectorAll('dialog.sheet[open]');
+    return list.length ? list[list.length - 1] : null;
+  }
+
+  function showFormError(message) {
+    var dlg = activeSheet();
+    if (!dlg) return false;
+    var body = dlg.querySelector('.sheet-body') || dlg;
+    var box = body.querySelector('.form-error-banner');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'form-error-banner';
+      box.setAttribute('role', 'alert');
+      body.insertBefore(box, body.firstChild);
+    }
+    box.innerHTML = icon('alert', 18) + '<span>' + esc(message) + '</span>';
+    box.hidden = false;
+    try { box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+    return true;
+  }
+
+  function markFieldError(el, message) {
+    if (!el) return;
+    el.setAttribute('aria-invalid', 'true');
+    var box = el.closest('.field') || el.closest('.amount-field');
+    if (box) box.classList.add('is-error');
+    var host = el.closest('.field') || (box ? box.parentElement : el.parentElement);
+    if (!host) return;
+    var err = null;
+    var described = el.getAttribute('aria-describedby');
+    if (described) {
+      var cand = document.getElementById(described.split(/\s+/)[0]);
+      if (cand && cand.classList.contains('field-error')) err = cand;
+    }
+    if (!err) err = host.querySelector('.field-error');
+    if (!err) {
+      err = document.createElement('span');
+      err.className = 'field-error js-field-error';
+      err.setAttribute('data-error-for', el.id || 'field');
+      host.appendChild(err);
+    }
+    err.textContent = message;
+    err.hidden = false;
+  }
+
+  function clearFieldError(el) {
+    if (!el) return;
+    el.removeAttribute('aria-invalid');
+    var box = el.closest('.field') || el.closest('.amount-field');
+    if (box) box.classList.remove('is-error');
+    var host = el.closest('.field') || (box ? box.parentElement : null);
+    if (!host) return;
+    var err = host.querySelector('.field-error');
+    if (err) { err.textContent = ''; err.hidden = true; }
+  }
+
+  function clearFormErrors(root) {
+    var scope = root || document;
+    scope.querySelectorAll('[aria-invalid="true"]').forEach(function (el) { el.removeAttribute('aria-invalid'); });
+    scope.querySelectorAll('.field.is-error, .amount-field.is-error').forEach(function (el) { el.classList.remove('is-error'); });
+    scope.querySelectorAll('.field-error').forEach(function (el) { el.textContent = ''; el.hidden = true; });
+    scope.querySelectorAll('.form-error-banner').forEach(function (el) { el.remove(); });
+  }
+
+  function validateFields(checks) {
+    checks = checks || [];
+    var scope = checks.length && checks[0].el ? (checks[0].el.closest('dialog') || document) : document;
+    clearFormErrors(scope);
+    var first = null;
+    checks.forEach(function (c) {
+      if (c.ok) return;
+      markFieldError(c.el, c.message);
+      if (!first) first = c.el;
+    });
+    if (first) {
+      var box = first.closest('.field') || first.closest('.amount-field') || first;
+      try { box.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+      try { first.focus({ preventScroll: true }); } catch (e) { try { first.focus(); } catch (e2) {} }
+      return false;
+    }
+    return true;
+  }
+
   function fail(err) {
     console.error(err);
-    toast((err && err.message) || 'Không lưu được. Kiểm tra kết nối mạng rồi thử lại.', true);
+    var msg = (err && err.message) || 'Không lưu được. Kiểm tra kết nối mạng rồi thử lại.';
+    if (!showFormError(msg)) toast(msg, true);
   }
 
   function navItems(mode) {
@@ -1872,8 +1964,14 @@ import * as api from './api.js';
   function saveCardFromForm(btn) {
     var bank = fieldValue('fCardBank').trim();
     var last4 = (fieldValue('fCardLast4') || '').replace(/[^\d]/g, '');
-    if (!bank) { toast('Nhập ngân hàng.', true); return; }
-    if (last4.length !== 4) { toast('Nhập đúng 4 số cuối của thẻ.', true); return; }
+    var statementDay = Number(fieldValue('fCardStatementDay')) || 0;
+    var dueDay = Number(fieldValue('fCardDueDay')) || 0;
+    if (!validateFields([
+      { el: $('#fCardBank'), ok: !!bank, message: 'Nhập tên ngân hàng phát hành thẻ.' },
+      { el: $('#fCardLast4'), ok: last4.length === 4, message: 'Nhập đúng 4 số cuối in trên thẻ.' },
+      { el: $('#fCardStatementDay'), ok: !statementDay || (statementDay >= 1 && statementDay <= 31), message: 'Ngày chốt sao kê phải từ 1 đến 31.' },
+      { el: $('#fCardDueDay'), ok: !dueDay || (dueDay >= 1 && dueDay <= 31), message: 'Ngày đến hạn phải từ 1 đến 31.' }
+    ])) return;
     var activeEl = document.getElementById('fCardActive');
     var values = {
       id: state.featureCardId || '', bank: bank, name: fieldValue('fCardName').trim(), last4: last4,
@@ -2314,12 +2412,14 @@ import * as api from './api.js';
       startDate: isTerm ? fieldValue('fAssetDate') : '',
       interestRate: interestRate
     };
-    if (!values.name) { fieldValue('fAssetName'); toast('Nhập tên tài sản.', true); return; }
-    if (!isSaving && values.quantity <= 0) { toast('Nhập số lượng lớn hơn 0.', true); return; }
-    if (values.price <= 0) { toast('Nhập giá hiện tại lớn hơn 0.', true); return; }
-    if (!isSaving && assetNeedsIntegerQty({ type: type, unit: values.unit }) && Math.abs(values.quantity - Math.round(values.quantity)) > 1e-9) { toast('Số lượng ' + values.unit + ' phải là số nguyên.', true); return; }
-    if (isTerm && (interestRate < 0 || interestRate > 30)) { toast('Lãi suất phải từ 0 đến 30 %/năm.', true); return; }
-    if (isTerm && values.termMonths > 0 && !values.startDate) { toast('Chọn ngày gửi để tính ngày đáo hạn.', true); return; }
+    if (!validateFields([
+      { el: $('#fAssetName'), ok: !!values.name, message: 'Nhập tên tài sản.' },
+      { el: $('#fAssetQty'), ok: isSaving || values.quantity > 0, message: 'Nhập số lượng lớn hơn 0.' },
+      { el: $('#fAssetPrice'), ok: values.price > 0, message: isSaving ? 'Nhập số dư lớn hơn 0.' : 'Nhập giá hiện tại lớn hơn 0.' },
+      { el: $('#fAssetQty'), ok: isSaving || !assetNeedsIntegerQty({ type: type, unit: values.unit }) || Math.abs(values.quantity - Math.round(values.quantity)) <= 1e-9, message: 'Số lượng ' + values.unit + ' phải là số nguyên.' },
+      { el: $('#fAssetRate'), ok: !isTerm || (interestRate >= 0 && interestRate <= 30), message: 'Lãi suất phải từ 0 đến 30 %/năm.' },
+      { el: $('#fAssetDate'), ok: !(isTerm && values.termMonths > 0 && !values.startDate), message: 'Chọn ngày gửi để tính ngày đáo hạn.' }
+    ])) return;
     runBusy(btn, 'Đang lưu…', async function () {
       try {
         await api.saveAsset(values);
@@ -2373,9 +2473,11 @@ import * as api from './api.js';
       values.startDate = fieldValue('fAssetDate');
       values.interestRate = Number((fieldValue('fAssetRate') || '').replace(',', '.')) || 0;
     }
-    if (!values.name) { toast('Nhập tên tài sản.', true); return; }
-    if (isTerm && (values.interestRate < 0 || values.interestRate > 30)) { toast('Lãi suất phải từ 0 đến 30 %/năm.', true); return; }
-    if (isTerm && values.termMonths > 0 && !values.startDate) { toast('Chọn ngày gửi để tính ngày đáo hạn.', true); return; }
+    if (!validateFields([
+      { el: $('#fAssetName'), ok: !!values.name, message: 'Nhập tên tài sản.' },
+      { el: $('#fAssetRate'), ok: !isTerm || (values.interestRate >= 0 && values.interestRate <= 30), message: 'Lãi suất phải từ 0 đến 30 %/năm.' },
+      { el: $('#fAssetDate'), ok: !(isTerm && values.termMonths > 0 && !values.startDate), message: 'Chọn ngày gửi để tính ngày đáo hạn.' }
+    ])) return;
     runBusy(btn, 'Đang lưu…', async function () {
       try {
         await api.saveAsset(values);
@@ -2472,7 +2574,10 @@ import * as api from './api.js';
 
   function saveAssetPriceFromForm(btn) {
     var price = fieldNumber('fPrice');
-    if (price <= 0) { toast('Nhập giá lớn hơn 0.', true); return; }
+    if (!validateFields([
+      { el: $('#fPrice'), ok: price > 0, message: 'Nhập giá lớn hơn 0.' },
+      { el: $('#fPriceDate'), ok: !!fieldValue('fPriceDate'), message: 'Chọn ngày cập nhật.' }
+    ])) return;
     runBusy(btn, 'Đang lưu…', async function () {
       try {
         await api.updateAssetPrice({ assetId: state.featureId, price: price, date: fieldValue('fPriceDate') });
@@ -2502,7 +2607,10 @@ import * as api from './api.js';
 
   function saveAssetAdjustFromForm(btn) {
     var qty = Number(fieldValue('fAdjustQty').replace(',', '.')) || 0;
-    if (qty < 0) { toast('Số lượng không hợp lệ.', true); return; }
+    if (!validateFields([
+      { el: $('#fAdjustQty'), ok: qty >= 0, message: 'Số lượng không hợp lệ.' },
+      { el: $('#fAdjustDate'), ok: !!fieldValue('fAdjustDate'), message: 'Chọn ngày điều chỉnh.' }
+    ])) return;
     runBusy(btn, 'Đang lưu…', async function () {
       try {
         await api.adjustAssetQuantity({ assetId: state.featureId, quantity: qty, date: fieldValue('fAdjustDate'), note: fieldValue('fAdjustNote').trim() });
@@ -2603,9 +2711,12 @@ import * as api from './api.js';
       var amount = fieldNumber('fSavingAmount');
       var savingBalance = assetValue(asset);
       var savingReserved = assetReservedSavings(asset, state.editingAssetTrade);
-      if (amount <= 0) { toast('Nhập số tiền lớn hơn 0.', true); return; }
-      if (kind === 'withdraw' && amount > savingBalance - savingReserved + 0.5) { toast('Số tiền rút vượt quá số dư còn có thể rút.', true); return; }
-      if (kind === 'settle' && savingReserved > 0.5) { toast('Sổ đang có yêu cầu rút tiền chờ xử lý.', true); return; }
+      if (!validateFields([
+        { el: $('#fSavingAmount'), ok: amount > 0, message: 'Nhập số tiền lớn hơn 0.' },
+        { el: $('#fSavingAmount'), ok: kind !== 'withdraw' || amount <= savingBalance - savingReserved + 0.5, message: 'Số tiền rút vượt quá số dư còn có thể rút.' },
+        { el: $('#fSavingDate'), ok: !!fieldValue('fSavingDate'), message: 'Chọn ngày thực hiện.' }
+      ])) return;
+      if (kind === 'settle' && savingReserved > 0.5) { showFormError('Sổ đang có yêu cầu rút tiền chờ xử lý.'); return; }
       var savingValues = {
         assetId: asset.id, kind: kind, quantity: amount, price: asset.price, fee: 0,
         date: fieldValue('fSavingDate'), source: fieldValue('fSavingSource'),
@@ -2636,13 +2747,14 @@ import * as api from './api.js';
     }
     var qty = Number(fieldValue('fTradeQty').replace(',', '.')) || 0;
     var price = fieldNumber('fTradePrice');
-    if (qty <= 0) { toast('Nhập số lượng lớn hơn 0.', true); return; }
-    if (assetNeedsIntegerQty(asset) && Math.abs(qty - Math.round(qty)) > 1e-9) { toast('Số lượng ' + asset.unit + ' phải là số nguyên.', true); return; }
-    if (kind === 'sell' || kind === 'gift_out' || kind === 'loss') {
-      var available = Math.max(0, (Number(asset.quantity) || 0) - assetReserved(asset));
-      if (qty > available) { toast('Chỉ còn ' + fmtQty(available) + ' ' + asset.unit + ' có thể dùng.', true); return; }
-    }
-    if (price <= 0 && kind !== 'gift_out' && kind !== 'loss') { toast('Nhập đơn giá lớn hơn 0.', true); return; }
+    var available = Math.max(0, (Number(asset.quantity) || 0) - assetReserved(asset));
+    if (!validateFields([
+      { el: $('#fTradeQty'), ok: qty > 0, message: 'Nhập số lượng lớn hơn 0.' },
+      { el: $('#fTradeQty'), ok: !assetNeedsIntegerQty(asset) || Math.abs(qty - Math.round(qty)) <= 1e-9, message: 'Số lượng ' + asset.unit + ' phải là số nguyên.' },
+      { el: $('#fTradeQty'), ok: (kind !== 'sell' && kind !== 'gift_out' && kind !== 'loss') || qty <= available, message: 'Chỉ còn ' + fmtQty(available) + ' ' + asset.unit + ' có thể dùng.' },
+      { el: $('#fTradePrice'), ok: !(price <= 0 && kind !== 'gift_out' && kind !== 'loss'), message: 'Nhập đơn giá lớn hơn 0.' },
+      { el: $('#fTradeDate'), ok: !!fieldValue('fTradeDate'), message: 'Chọn ngày giao dịch.' }
+    ])) return;
     var values = {
       assetId: asset.id, kind: kind, quantity: qty, price: price, fee: fieldNumber('fTradeFee'),
       date: fieldValue('fTradeDate'), source: fieldValue('fTradeSource') || 'outside',
@@ -2843,8 +2955,10 @@ import * as api from './api.js';
   function saveWatchFromForm(btn) {
     var symbol = fieldValue('fWatchSymbol').trim().toUpperCase();
     var price = fieldNumber('fWatchPrice');
-    if (!symbol) { toast('Nhập mã cần theo dõi.', true); return; }
-    if (price <= 0) { toast('Nhập giá lớn hơn 0.', true); return; }
+    if (!validateFields([
+      { el: $('#fWatchSymbol'), ok: !!symbol, message: 'Nhập mã cần theo dõi.' },
+      { el: $('#fWatchPrice'), ok: price > 0, message: 'Nhập giá lớn hơn 0.' }
+    ])) return;
     runBusy(btn, 'Đang lưu…', async function () {
       try {
         await api.saveWatchlistItem({ symbol: symbol, name: fieldValue('fWatchName').trim() || symbol, price: price, assetId: fieldValue('fWatchAsset') });
@@ -3004,7 +3118,13 @@ import * as api from './api.js';
 
   function saveChildAccountFromForm(btn) {
     var name = fieldValue('fChildName').trim();
-    if (!name) { toast('Nhập tên của con.', true); return; }
+    var childUsername = fieldValue('fChildUsername').trim();
+    var childPassword = fieldValue('fChildPassword');
+    if (!validateFields([
+      { el: $('#fChildName'), ok: !!name, message: 'Nhập tên của con.' },
+      { el: $('#fChildUsername'), ok: !!childUsername, message: 'Nhập tên đăng nhập cho con.' },
+      { el: $('#fChildPassword'), ok: childPassword.length >= 6, message: 'Mật khẩu cần ít nhất 6 ký tự.' }
+    ])) return;
     runBusy(btn, 'Đang tạo…', async function () {
       try {
         await api.saveChild({ name: name, role: fieldValue('fChildRole').trim() || 'Con', username: fieldValue('fChildUsername').trim(), password: fieldValue('fChildPassword'), email: fieldValue('fChildEmail').trim() });
@@ -3045,7 +3165,11 @@ import * as api from './api.js';
 
   function saveAllowanceFromForm(btn) {
     var amount = fieldNumber('fAllowAmount');
-    if (amount <= 0) { toast('Nhập hạn mức lớn hơn 0.', true); return; }
+    var allowanceExpiry = fieldValue('fAllowExpiry');
+    if (!validateFields([
+      { el: $('#fAllowAmount'), ok: amount > 0, message: 'Nhập hạn mức lớn hơn 0.' },
+      { el: $('#fAllowCustom'), ok: allowanceExpiry !== 'custom' || !!fieldValue('fAllowCustom'), message: 'Chọn ngày hết hạn.' }
+    ])) return;
     runBusy(btn, 'Đang lưu…', async function () {
       try {
         await api.saveAllowance({ childId: fieldValue('fAllowChild'), label: fieldValue('fAllowLabel').trim(), amount: amount, expiresAt: expiryFromSelect(fieldValue('fAllowExpiry')), period: fieldValue('fAllowPeriod') || 'extra' });
@@ -3095,8 +3219,11 @@ import * as api from './api.js';
     var current = fieldValue('fChildCurrentPassword');
     var pass = fieldValue('fChildSelfNewPassword');
     var confirm = fieldValue('fChildSelfNewPasswordConfirm');
-    if (pass.length < 6) { toast('Mật khẩu mới cần ít nhất 6 ký tự.', true); return; }
-    if (pass !== confirm) { toast('Mật khẩu nhập lại chưa khớp.', true); return; }
+    if (!validateFields([
+      { el: $('#fChildCurrentPassword'), ok: !!current, message: 'Nhập mật khẩu hiện tại.' },
+      { el: $('#fChildSelfNewPassword'), ok: pass.length >= 6, message: 'Mật khẩu mới cần ít nhất 6 ký tự.' },
+      { el: $('#fChildSelfNewPasswordConfirm'), ok: pass === confirm, message: 'Mật khẩu nhập lại chưa khớp.' }
+    ])) return;
     runBusy(btn, 'Đang lưu…', async function () {
       try {
         await api.changeChildPassword(current, pass);
@@ -3122,8 +3249,10 @@ import * as api from './api.js';
   function saveChildPasswordFromForm(btn) {
     var pass = fieldValue('fChildNewPassword');
     var confirm = fieldValue('fChildNewPasswordConfirm');
-    if (pass.length < 6) { toast('Mật khẩu cần ít nhất 6 ký tự.', true); return; }
-    if (pass !== confirm) { toast('Mật khẩu nhập lại chưa khớp.', true); return; }
+    if (!validateFields([
+      { el: $('#fChildNewPassword'), ok: pass.length >= 6, message: 'Mật khẩu cần ít nhất 6 ký tự.' },
+      { el: $('#fChildNewPasswordConfirm'), ok: pass === confirm, message: 'Mật khẩu nhập lại chưa khớp.' }
+    ])) return;
     runBusy(btn, 'Đang lưu…', async function () {
       try {
         await api.setChildPassword(state.featureChildId, pass);
@@ -3212,8 +3341,10 @@ import * as api from './api.js';
   function saveChildRequestFromForm(btn) {
     var amount = fieldNumber('fChildAmount');
     var title = fieldValue('fChildTitle').trim();
-    if (!title) { toast('Nhập tên món.', true); return; }
-    if (amount <= 0) { toast('Nhập số tiền lớn hơn 0.', true); return; }
+    if (!validateFields([
+      { el: $('#fChildTitle'), ok: !!title, message: 'Nhập tên món.' },
+      { el: $('#fChildAmount'), ok: amount > 0, message: 'Nhập số tiền lớn hơn 0.' }
+    ])) return;
     var parentMode = !!state.featureParentChildRequest;
     var targetId = parentMode ? (fieldValue('fChildPick') || state.featureChildId) : state.childId;
     var m = childMetrics(targetId);
@@ -3242,7 +3373,10 @@ import * as api from './api.js';
 
   function saveContributionFromForm(btn) {
     var amount = fieldNumber('fContribAmount');
-    if (amount <= 0) { toast('Nhập số tiền đóng góp.', true); return; }
+    if (!validateFields([
+      { el: $('#fContribAmount'), ok: amount > 0, message: 'Nhập số tiền đóng góp.' },
+      { el: $('#fContribDate'), ok: !!fieldValue('fContribDate'), message: 'Chọn ngày đóng góp.' }
+    ])) return;
     runBusy(btn, 'Đang gửi…', async function () {
       try {
         await api.addContribution({ amount: amount, note: fieldValue('fContribNote').trim(), date: fieldValue('fContribDate') });
@@ -3434,6 +3568,7 @@ import * as api from './api.js';
     dialog.setAttribute('tabindex', '-1');
     if (!dialog.open) dialog.showModal();
     document.body.classList.add('sheet-open');
+    clearFormErrors(dialog);
     dialog.focus({ preventScroll: true });
   }
 
@@ -4154,19 +4289,10 @@ import * as api from './api.js';
   function addIncome() {
     var amount = Number($('#incAmount').value.replace(/[^\d]/g, ''));
     var dateVal = $('#incDate').value;
-    if (!amount) {
-      $('#incAmount').setAttribute('aria-invalid', 'true');
-      var incField = $('#incAmount').closest('.amount-field');
-      if (incField) incField.classList.add('is-error');
-      $('#incAmountErr').textContent = 'Nhập số tiền lớn hơn 0.';
-      $('#incAmountErr').hidden = false;
-      $('#incAmount').focus();
-      return;
-    }
-    if (!dateVal) {
-      $('#incDate').focus();
-      return;
-    }
+    if (!validateFields([
+      { el: $('#incAmount'), ok: !!amount, message: 'Nhập số tiền lớn hơn 0.' },
+      { el: $('#incDate'), ok: !!dateVal, message: 'Chọn ngày nhận.' }
+    ])) return;
 
     var editing = state.editingIncome ? findIncome(state.editingIncome) : null;
     var values = {
@@ -4214,33 +4340,11 @@ import * as api from './api.js';
     var amount = Number($('#expAmount').value.replace(/[^\d]/g, ''));
     var reason = $('#expReason').value.trim();
     var category = $('#expCategory').value || 'other';
-    var ok = true;
-
-    if (!title) {
-      $('#expTitle').setAttribute('aria-invalid', 'true');
-      $('#expTitleErr').textContent = 'Nhập tên món cần mua.';
-      $('#expTitleErr').hidden = false;
-      ok = false;
-    }
-    if (!amount) {
-      $('#expAmount').setAttribute('aria-invalid', 'true');
-      var expField = $('#expAmount').closest('.amount-field');
-      if (expField) expField.classList.add('is-error');
-      $('#expAmountErr').textContent = 'Nhập số tiền lớn hơn 0.';
-      $('#expAmountErr').hidden = false;
-      ok = false;
-    }
-    if (!reason) {
-      $('#expReason').setAttribute('aria-invalid', 'true');
-      $('#expReasonErr').textContent = 'Cho người duyệt biết lý do mua.';
-      $('#expReasonErr').hidden = false;
-      ok = false;
-    }
-    if (!ok) {
-      var first = $('#expTitle[aria-invalid="true"]') || $('#expAmount[aria-invalid="true"]') || $('#expReason[aria-invalid="true"]');
-      if (first) first.focus();
-      return;
-    }
+    if (!validateFields([
+      { el: $('#expTitle'), ok: !!title, message: 'Nhập tên món cần mua.' },
+      { el: $('#expAmount'), ok: !!amount, message: 'Nhập số tiền lớn hơn 0.' },
+      { el: $('#expReason'), ok: !!reason, message: 'Cho người duyệt biết lý do mua.' }
+    ])) return;
 
     var editing = state.editingExpense ? findExpense(state.editingExpense) : null;
     var me = state.user;
@@ -4256,6 +4360,11 @@ import * as api from './api.js';
         openCardForm(null);
         return;
       }
+      if (payMethod === 'credit' && !payCard) {
+        markFieldError($('#expCard'), 'Chọn thẻ tín dụng hoặc thêm thẻ mới.');
+        $('#expCard').focus();
+        return;
+      }
       var currentMethod = editing.paymentMethod === 'credit' ? 'credit' : 'cash';
       var payChanged = payMethod !== currentMethod || (payMethod === 'credit' && payCard !== (editing.cardId || ''));
       if (payChanged) payPatch = { paymentMethod: payMethod, cardId: payCard };
@@ -4263,11 +4372,11 @@ import * as api from './api.js';
     var datePatch = null;
     if (editing && editing.status === 'purchased' && !editing.assetId && !editing.childId && !editing.childRequestId) {
       var dateVal = $('#expDate') ? $('#expDate').value : '';
-      if (!dateVal) { toast('Chọn ngày mua.', true); return; }
+      if (!dateVal) { markFieldError($('#expDate'), 'Chọn ngày mua.'); $('#expDate').focus(); return; }
       if (dateVal !== dateInputValue(editing.purchasedAt)) datePatch = { purchasedAt: dateVal };
     }
     if (payOnly && !payPatch && !datePatch) {
-      toast('Chưa thay đổi cách thanh toán hay ngày mua.');
+      showFormError('Chưa thay đổi cách thanh toán hay ngày mua.');
       return;
     }
 
@@ -4486,7 +4595,7 @@ import * as api from './api.js';
     var other = otherOf(state.user);
     var pay = purchasePaymentChoice();
     if (pay.paymentMethod === 'credit') {
-      if (!pay.cardId) { toast('Chọn thẻ tín dụng.', true); return; }
+      if (!pay.cardId) { markFieldError($('#purchaseCard'), 'Chọn thẻ tín dụng.'); $('#purchaseCard').focus(); return; }
       if (pay.cardId === '__new') {
         state.purchaseExpenseId = id;
         state.purchaseUrgent = true;
@@ -4604,7 +4713,7 @@ import * as api from './api.js';
     if (!e || e.status !== 'approved') return;
     var pay = purchasePaymentChoice();
     if (pay.paymentMethod === 'credit') {
-      if (!pay.cardId) { toast('Chọn thẻ tín dụng.', true); return; }
+      if (!pay.cardId) { markFieldError($('#purchaseCard'), 'Chọn thẻ tín dụng.'); $('#purchaseCard').focus(); return; }
       if (pay.cardId === '__new') {
         state.purchaseExpenseId = id;
         state.purchaseUrgent = false;
@@ -5439,42 +5548,19 @@ import * as api from './api.js';
     var date = $('#loanDate').value;
     var due = $('#loanDue').value;
     var note = $('#loanNote').value.trim();
-    var ok = true;
-    var dueErr = $('#loanDueErr');
-    if (dueErr) {
-      dueErr.hidden = true;
-      dueErr.textContent = '';
-    }
-    $('#loanDue').setAttribute('aria-invalid', 'false');
-
-    if (!person) {
-      $('#loanPersonErr').textContent = 'Nhập tên người vay / cho vay.';
-      $('#loanPersonErr').hidden = false;
-      $('#loanPerson').setAttribute('aria-invalid', 'true');
-      ok = false;
-    }
+    var checks = [
+      { el: $('#loanPerson'), ok: !!person, message: 'Nhập tên người vay / cho vay.' }
+    ];
     if (!loan || !$('#loanAmount').disabled) {
-      if (!amount) {
-        $('#loanAmountErr').textContent = 'Nhập số tiền lớn hơn 0.';
-        $('#loanAmountErr').hidden = false;
-        $('#loanAmount').setAttribute('aria-invalid', 'true');
-        ok = false;
-      }
+      checks.push({ el: $('#loanAmount'), ok: !!amount, message: 'Nhập số tiền lớn hơn 0.' });
     }
-    if ((!loan || !$('#loanDate').disabled) && !date) {
-      $('#loanDate').focus();
-      ok = false;
+    if (!loan || !$('#loanDate').disabled) {
+      checks.push({ el: $('#loanDate'), ok: !!date, message: 'Chọn ngày vay.' });
     }
-    if (state.loanTerm === 'fixed' && !due) {
-      if (dueErr) {
-        dueErr.textContent = 'Chọn hạn trả hoặc chuyển sang không kỳ hạn.';
-        dueErr.hidden = false;
-      }
-      $('#loanDue').setAttribute('aria-invalid', 'true');
-      $('#loanDue').focus();
-      ok = false;
+    if (state.loanTerm === 'fixed') {
+      checks.push({ el: $('#loanDue'), ok: !!due, message: 'Chọn hạn trả hoặc chuyển sang không kỳ hạn.' });
     }
-    if (!ok) return;
+    if (!validateFields(checks)) return;
     if (state.loanTerm === 'open') due = '';
 
     var values = { person: person, dueDate: due, note: note };
@@ -5544,17 +5630,10 @@ import * as api from './api.js';
     var date = $('#loanPayDate').value;
     var note = $('#loanPayNote').value.trim();
 
-    if (!amount || amount > s.remaining) {
-      $('#loanPayAmountErr').textContent = 'Nhập số tiền từ 1 đến ' + money(s.remaining) + '.';
-      $('#loanPayAmountErr').hidden = false;
-      $('#loanPayAmount').setAttribute('aria-invalid', 'true');
-      $('#loanPayAmount').focus();
-      return;
-    }
-    if (!date) {
-      $('#loanPayDate').focus();
-      return;
-    }
+    if (!validateFields([
+      { el: $('#loanPayAmount'), ok: !!amount && amount <= s.remaining, message: 'Nhập số tiền từ 1 đến ' + money(s.remaining) + '.' },
+      { el: $('#loanPayDate'), ok: !!date, message: 'Chọn ngày ghi nhận.' }
+    ])) return;
 
     runBusy($('#loanPaySubmit'), 'Đang lưu…', async function () {
       try {
@@ -5660,27 +5739,10 @@ import * as api from './api.js';
     var date = $('#loanInterestDate').value;
     var note = $('#loanInterestNote').value.trim();
 
-    $('#loanInterestAmountErr').hidden = true;
-    $('#loanInterestAmountErr').textContent = '';
-    $('#loanInterestDateErr').hidden = true;
-    $('#loanInterestDateErr').textContent = '';
-    $('#loanInterestAmount').setAttribute('aria-invalid', 'false');
-    $('#loanInterestDate').setAttribute('aria-invalid', 'false');
-
-    if (!amount) {
-      $('#loanInterestAmountErr').textContent = 'Nhập số lãi lớn hơn 0.';
-      $('#loanInterestAmountErr').hidden = false;
-      $('#loanInterestAmount').setAttribute('aria-invalid', 'true');
-      $('#loanInterestAmount').focus();
-      return;
-    }
-    if (!date) {
-      $('#loanInterestDateErr').textContent = 'Chọn ngày ghi nhận lãi.';
-      $('#loanInterestDateErr').hidden = false;
-      $('#loanInterestDate').setAttribute('aria-invalid', 'true');
-      $('#loanInterestDate').focus();
-      return;
-    }
+    if (!validateFields([
+      { el: $('#loanInterestAmount'), ok: !!amount, message: 'Nhập số lãi lớn hơn 0.' },
+      { el: $('#loanInterestDate'), ok: !!date, message: 'Chọn ngày ghi nhận lãi.' }
+    ])) return;
 
     var editId = state.interestEntry;
     var mode = state.interestMode;
@@ -6318,6 +6380,12 @@ import * as api from './api.js';
   }
 
   function bindEvents() {
+    ['input', 'change'].forEach(function (type) {
+      document.addEventListener(type, function (ev) {
+        var el = ev.target;
+        if (el && el.getAttribute && el.getAttribute('aria-invalid') === 'true') clearFieldError(el);
+      }, true);
+    });
     document.addEventListener('close', function (ev) {
       var t = ev.target;
       if (t && t.tagName === 'DIALOG' && !$$('dialog.sheet[open]').length) {
@@ -6348,8 +6416,13 @@ import * as api from './api.js';
         alertBox.hidden = true;
         if (btn.disabled) return;
         if (!email || !pass) {
+          clearFormErrors($('#loginForm'));
+          if (!email) markFieldError($('#loginEmail'), 'Nhập email hoặc tên đăng nhập.');
+          if (!pass) markFieldError($('#loginPass'), 'Nhập mật khẩu.');
           alertBox.textContent = 'Vui lòng nhập email và mật khẩu.';
           alertBox.hidden = false;
+          var firstEmpty = !email ? $('#loginEmail') : $('#loginPass');
+          if (firstEmpty) firstEmpty.focus();
           return;
         }
         btn.disabled = true;
@@ -6893,7 +6966,7 @@ import * as api from './api.js';
           var roleInput = $('#accRole');
           if (nameInput) {
             var next = nameInput.value.trim();
-            if (!next) { nameInput.focus(); break; }
+            if (!next) { markFieldError(nameInput, 'Nhập tên hiển thị.'); nameInput.focus(); break; }
             runBusy(trigger, 'Đang lưu…', async function () {
               try {
                 var role = roleInput ? roleInput.value.trim() : '';

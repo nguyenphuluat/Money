@@ -660,6 +660,17 @@ body.is-busy { cursor: progress; }
 .field .opt { font-weight: 400; color: var(--muted); }
 .field-hint { font-size: var(--text-caption); color: var(--muted); line-height: 1.45; }
 .field-error { font-size: var(--text-caption); font-weight: 500; color: var(--red-ink); line-height: 1.4; }
+
+.field-error.js-field-error:not([hidden]) { display: block; margin-top: 6px; }
+.field.is-error > span:first-child, .field.is-error > label, .field.is-error > legend { color: var(--red-ink); }
+.form-error-banner {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin: 0 0 14px; padding: 12px 14px;
+  border: 1px solid var(--danger-line); border-radius: var(--r-control);
+  background: var(--danger-surface); color: var(--red-ink);
+  font-size: var(--text-caption); font-weight: 500; line-height: 1.45;
+}
+.form-error-banner .od-icon { flex: none; margin-top: 1px; }
 .input, .textarea, .select {
   width: 100%; min-height: 48px; padding: 12px 16px;
   border: 1px solid var(--line); border-radius: var(--r-input);
@@ -836,7 +847,8 @@ dialog.sheet[open]::backdrop { animation: backdrop-in .2s var(--ease); }
 .banner-text { font-size: var(--text-caption); line-height: 1.5; opacity: .9; }
 
 .toast {
-  position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom));
+  position: fixed; top: auto; right: auto; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom));
+  margin: 0; border: 0; overflow: visible;
   transform: translate(-50%, 12px);
   display: flex; align-items: center; gap: 8px;
   max-width: calc(100vw - 32px); padding: 12px 16px;
