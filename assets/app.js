@@ -1,4 +1,4 @@
-/* Sổ Chi Tiêu Gia Đình — giao diện OpenDesign, dữ liệu Google Sheet qua Apps Script */
+/* Sổ Chi Tiêu Gia Đình — giao diện OpenDesign, dữ liệu qua máy chủ Cloudflare Worker */
 import * as api from './api.js';
 
 (function () {
@@ -151,7 +151,6 @@ import * as api from './api.js';
     eyeOff: '<path d="m3 3 18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 6.5A10 10 0 0 1 12 6.2c5.6 0 9.2 5.8 9.2 5.8a17.5 17.5 0 0 1-3.4 4.1"/><path d="M6.6 6.6C3.9 8.4 2.8 12 2.8 12s3.6 6.4 9.2 6.4c1.8 0 3.2-.4 4.4-1.1"/>',
     lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
     assets: '<path d="M4 8.2 12 4l8 4.2v7.6L12 20l-8-4.2z"/><path d="M4 8.2 12 13l8-4.8"/><path d="M12 13v7"/>',
-    market: '<path d="M3.8 19.4V4.8"/><path d="M3.8 19.4h16.6"/><path d="m6.4 15.8 3.6-4.2 2.8 2.6 4.6-6"/><path d="M14.2 8h3.2v3.2"/>',
     child: '<circle cx="7.9" cy="7.8" r="2.4"/><path d="M4 19.4c.5-2.9 2-4.6 3.9-4.6s3.4 1.7 3.9 4.6"/><circle cx="17.3" cy="13.6" r="1.6"/><path d="M14.6 19.4c.4-1.9 1.4-3 2.7-3s2.3 1.1 2.7 3"/>',
     moreTabs: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
     gold: '<path d="M8.8 9.6 7.8 7.4h8.4l-1 2.2"/><path d="M6.6 16.8 8.8 9.6h6.4l2.2 7.2z"/>',
@@ -159,16 +158,32 @@ import * as api from './api.js';
     stock: '<path d="M8.4 5.4v13.2"/><rect x="6.4" y="8.6" width="4" height="6.4" rx="1"/><path d="M16.2 8.4v11"/><rect x="14.2" y="11.2" width="4" height="5.6" rx="1"/>',
     fund: '<circle cx="12" cy="12" r="8.2"/><path d="M12 3.8V12"/><path d="M12 12h8.2"/><path d="M12 12 5.7 16.7"/>',
     saving: '<path d="m3.8 9.2 8.2-5 8.2 5"/><path d="M5.5 10v8M9.8 10v8M14.2 10v8M18.5 10v8"/><path d="M3.5 20h17"/>',
-    crypto: '<circle cx="12" cy="12" r="8.4"/><path d="M9.5 7.8h4.2a2.4 2.4 0 0 1 0 4.8H9.5"/><path d="M9.5 12.6h4.8a2.4 2.4 0 0 1 0 4.8H9.5"/><path d="M11 6v2M13 17.4v2"/>',
+    crypto: '<circle cx="12" cy="12" r="8.4"/><path d="M8.7 7.8h4.2a2.4 2.4 0 0 1 0 4.8H8.7"/><path d="M8.7 12.6h4.8a2.4 2.4 0 0 1 0 4.8H8.7"/><path d="M10.2 6v2M12.2 17.4v2"/>',
     vehicle: '<path d="m4 10 1.6-4h12.8L20 10"/><path d="M3.5 10h17v6.2h-17z"/><circle cx="7.2" cy="16.8" r="1.6"/><circle cx="16.8" cy="16.8" r="1.6"/><path d="M7.2 16.8h9.6"/>',
     gift: '<path d="M4 10h16v10H4z"/><path d="M3 6.5h18V10H3z"/><path d="M12 6.5V20"/><path d="M12 6.5C9.8 6.5 8 5.4 8 4s1.2-2 2.4-1.2C11.4 3.4 12 6.5 12 6.5ZM12 6.5c2.2 0 4-1.1 4-2.5s-1.2-2-2.4-1.2C12.6 3.4 12 6.5 12 6.5Z"/>',
     refresh: '<path d="M20 11a8 8 0 0 0-14.7-4L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.7 4L21 15"/><path d="M21 20v-5h-5"/>',
     chevron: '<path d="m9 6 6 6-6 6"/>'
   };
 
+  // Dịch chuyển để mực icon (kể cả nét vẽ) cân tâm trong viewBox 24x24:
+  // giá trị đo bằng getBBox({stroke:true}) trên từng glyph, chỉ gồm các glyph
+  // có bbox lệch tâm thật; glyph đã cân thì không có trong bảng để padding
+  // tới 4 cạnh của ô nền đều nhau tuyệt đối.
+  var ICON_NUDGE = {
+    income: [0, 0.25], check: [0, -0.25], cart: [0, 0.5], trash: [0, -0.2],
+    user: [0, -0.25], logout: [-1.05, 0], search: [-0.2, -0.2], lock: [0, -0.25],
+    child: [0, -0.4], gold: [0, -0.1], realestate: [0, -0.6], stock: [-0.3, -0.4],
+    saving: [0, -0.1], vehicle: [0, -0.2], gift: [0, 0.78]
+  };
   function icon(name, size) {
     var s = size || 18;
-    return '<svg class="od-icon" style="--od-icon-size:' + s + 'px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + (ICONS[name] || '') + '</svg>';
+    // Bù độ dày nét khi thu nhỏ: giữ nét vẽ ~1,1px trên màn hình ở cỡ nhỏ
+    // để viền glyph không bị răng cưa/lệch thị giác khi nằm trong ô nền.
+    var sw = Math.min(2.4, Math.max(1.5, 26 / s));
+    var body = ICONS[name] || '';
+    var n = ICON_NUDGE[name];
+    if (n) body = '<g transform="translate(' + n[0] + ' ' + n[1] + ')">' + body + '</g>';
+    return '<svg class="od-icon" style="--od-icon-size:' + s + 'px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + sw.toFixed(2) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + body + '</svg>';
   }
 
   function esc(value) {
@@ -271,11 +286,23 @@ import * as api from './api.js';
     return 0;
   }
   function avatar(id, extra) {
-    return '<span class="avatar avatar--c' + colorIndexOf(id) + (extra ? ' ' + extra : '') + '" aria-hidden="true">' + esc(initials(nameOf(id))) + '</span>';
+    return '<span class="avatar avatar--c' + colorIndexOf(id) + (extra ? ' ' + extra : '') + '" aria-hidden="true"><span class="avatar-ic">' + esc(initials(nameOf(id))) + '</span></span>';
   }
+  // Padding trai cua pill co icon: chon sao cho muc icon cach mep trai dung bang
+  // cach mep tren. Gia tri do tu bbox muc that cua tung glyph o tung co icon.
+  var PILL_PAD_L = {
+    'clock@12': 6, 'clock@13': 5.5, 'check@12': 7.12, 'check@13': 6.72,
+    'cart@13': 4.69, 'bolt@12': 5, 'bolt@13': 4.42, 'coin@12': 7.6, 'coin@13': 7.23,
+    'x@12': 6, 'x@13': 5.5, 'slash@12': 6, 'slash@13': 5.5, 'alert@12': 6.4, 'info@12': 6
+  };
+  function pillPadStyle(iconName, size) {
+    var v = PILL_PAD_L[iconName + '@' + size];
+    return v === undefined ? '' : ' style="padding-left:' + v + 'px"';
+  }
+
   function pill(status, size) {
     var s = STATUS[status];
-    return '<span class="pill pill--' + s.cls + '">' + icon(s.icon, size || 13) + s.label + '</span>';
+    return '<span class="pill pill--' + s.cls + '"' + pillPadStyle(s.icon, size || 13) + '>' + icon(s.icon, size || 13) + s.label + '</span>';
   }
 
   function storedAmountsVisible() {
@@ -295,7 +322,7 @@ import * as api from './api.js';
     data: {
       incomes: [], expenses: [], loans: [], loanPayments: [], budgets: [],
       assets: [], assetTrades: [], children: [], allowances: [], childRequests: [],
-      creditCards: [], contributions: [], market: null, audit: [], fakeBalance: 0, fakeBalanceNote: ''
+      creditCards: [], contributions: [], fakeBalance: 0, fakeBalanceNote: ''
     },
     view: 'overview',
     childMode: false,
@@ -310,8 +337,6 @@ import * as api from './api.js';
     editingAssetTrade: null,
     amountsVisible: initialAmountsVisible,
     assetsVisible: initialAmountsVisible,
-    marketTab: 'gold',
-    marketTerm: '12',
     featureType: null,
     featureId: null,
     featureChildId: null,
@@ -322,6 +347,7 @@ import * as api from './api.js';
       expenses: { person: 'all', preset: 'all', from: '', to: '', category: 'all', q: '' }
     },
     filterDraft: null,
+    summary: null,
     loading: true,
     loggedIn: false,
     busy: false,
@@ -425,7 +451,7 @@ import * as api from './api.js';
   function setBalanceVisible(visible) { setAmountsVisible(visible); }
   function toggleBalance() { setAmountsVisible(!state.amountsVisible); }
 
-  function compute() {
+  function computeLocal() {
     var data = state.data;
     var purchased = data.expenses.filter(function (e) { return e.status === 'purchased'; });
     var spend = purchased.filter(isConsumptionExpense);
@@ -476,6 +502,26 @@ import * as api from './api.js';
     };
   }
 
+  function summaryOk() {
+    return !!(state.summary && String(state.summary.v) === String(state.version));
+  }
+
+  // Số liệu tiêu đề lấy từ tổng hợp SQL phía server khi version khớp;
+  // chưa có (hoặc lệch version) thì tự tính tại máy như trước.
+  function compute() {
+    var local = computeLocal();
+    if (!summaryOk() || !state.summary.balance) return local;
+    var b = state.summary.balance;
+    return {
+      totalIn: b.totalIn, totalOut: b.totalOut, balance: b.balance,
+      pending: b.pending, approved: b.approved,
+      monthIn: b.monthIn, monthOtherIn: b.monthOtherIn, monthOut: b.monthOut, monthDebt: b.monthDebt,
+      monthInCount: b.monthInCount, monthOutCount: b.monthOutCount, monthDebtCount: b.monthDebtCount,
+      urgentNeedAck: b.urgentNeedAck, urgentDisputed: b.urgentDisputed,
+      creditUnpaid: b.creditUnpaid, creditUnpaidCount: b.creditUnpaidCount
+    };
+  }
+
   var ASSET_TYPES = {
     gold: { label: 'Vàng', icon: 'gold', color: 'var(--chart-3)' },
     realestate: { label: 'Bất động sản', icon: 'realestate', color: 'var(--chart-1)' },
@@ -514,12 +560,14 @@ import * as api from './api.js';
   }
 
   function creditCardUnpaid(cardId) {
+    if (summaryOk() && state.summary.cards && state.summary.cards[cardId] !== undefined) return state.summary.cards[cardId];
     return state.data.expenses.filter(function (e) {
       return e.status === 'purchased' && e.paymentMethod === 'credit' && e.cardId === cardId && !e.cardPaidAt;
     }).reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
   }
 
   function creditCardPaidTotal(cardId) {
+    if (summaryOk() && state.summary.cardsPaid && state.summary.cardsPaid[cardId] !== undefined) return state.summary.cardsPaid[cardId];
     return state.data.expenses.filter(function (e) {
       return e.status === 'purchased' && e.paymentMethod === 'credit' && e.cardId === cardId && e.cardPaidAt;
     }).reduce(function (s, e) { return s + (Number(e.amount) || 0); }, 0);
@@ -665,11 +713,16 @@ import * as api from './api.js';
       totalCost += Number(a.cost) || 0;
       realized += Number(a.realized) || 0;
     });
+    if (summaryOk() && state.summary.assets) {
+      totalValue = state.summary.assets.totalValue;
+      totalCost = state.summary.assets.totalCost;
+      realized = state.summary.assets.realized;
+    }
     var computed = compute();
     var cash = computed.balance;
     var loans = loanTotals();
     return {
-      count: list.filter(function (a) { return a.quantity > 0; }).length,
+      count: summaryOk() && state.summary.assets ? state.summary.assets.count : list.filter(function (a) { return a.quantity > 0; }).length,
       totalValue: totalValue,
       totalCost: totalCost,
       unrealized: totalValue - totalCost,
@@ -713,12 +766,20 @@ import * as api from './api.js';
     var contributed = state.data.contributions.filter(function (c) {
       return c.childId === childId && c.status === 'received';
     }).reduce(function (s, c) { return s + (Number(c.amount) || 0); }, 0);
-    return {
+    var merged = {
       total: total, used: used, activeUsed: activeUsed, expiredUsed: expiredUsed,
       reserved: reserved, available: Math.max(0, total - activeUsed - reserved),
       expired: expired.reduce(function (s, a) { return s + Math.max(0, (Number(a.amount) || 0) - (Number(a.used) || 0)); }, 0),
       contributed: contributed, active: active, expiredList: expired
     };
+    var sc = summaryOk() && state.summary.children ? state.summary.children[childId] : null;
+    if (sc) {
+      merged.total = sc.total; merged.used = sc.used;
+      merged.activeUsed = sc.activeUsed; merged.expiredUsed = sc.expiredUsed;
+      merged.expired = sc.expired; merged.reserved = sc.reserved;
+      merged.available = sc.available; merged.contributed = sc.contributed;
+    }
+    return merged;
   }
 
   function assetFlowCategory(kind) {
@@ -860,11 +921,10 @@ import * as api from './api.js';
     var all = [
       { id: 'overview', label: 'Tổng quan', icon: 'overview' },
       { id: 'income', label: 'Thu nhập', icon: 'income' },
-      { id: 'expenses', label: 'Chi tiêu', icon: 'expenses', badge: todoList().length },
+      { id: 'expenses', label: 'Chi tiêu', icon: 'expenses', badge: summaryOk() && state.summary.counts ? state.summary.counts.todo : todoList().length },
       { id: 'loans', label: 'Vay nợ', icon: 'loan', badge: loanDueCount() },
       { id: 'assets', label: 'Tài sản', icon: 'assets' },
-      { id: 'market', label: 'Thị trường', icon: 'market' },
-      { id: 'children', label: 'Con', icon: 'child', badge: state.data.childRequests.filter(function (r) { return r.status === 'pending' || r.status === 'approved'; }).length },
+      { id: 'children', label: 'Con', icon: 'child', badge: summaryOk() && state.summary.counts ? state.summary.counts.childPending : state.data.childRequests.filter(function (r) { return r.status === 'pending' || r.status === 'approved'; }).length },
       { id: 'report', label: 'Báo cáo', icon: 'report' }
     ];
     if (mode === 'tab') {
@@ -878,7 +938,7 @@ import * as api from './api.js';
     var items = navItems(mode);
     return items.map(function (item) {
       var active = item.more
-        ? ['loans', 'report', 'market', 'children'].indexOf(state.view) !== -1
+        ? ['loans', 'report', 'children'].indexOf(state.view) !== -1
         : state.view === item.id;
       if (mode === 'side') {
         return '<button class="side-link" type="button" data-act="nav" data-view="' + item.id + '"' +
@@ -930,17 +990,18 @@ import * as api from './api.js';
     var no = e.agreed[id] === false;
     var cls = ok ? 'is-ok' : (no ? 'is-no' : 'is-wait');
     var ic = ok ? 'check' : (no ? 'x' : 'clock');
-    return '<span class="approver ' + cls + '">' + avatar(id, 'avatar--xs') + '<span class="approver-name">' + esc(nameOf(id)) + '</span>' + icon(ic, 13) + '</span>';
+    var padR = ic === 'check' ? 10.05 : 8.83;
+    return '<span class="approver ' + cls + '" style="padding-right:' + padR + 'px">' + avatar(id, 'avatar--xs') + '<span class="approver-name">' + esc(nameOf(id)) + '</span>' + icon(ic, 13) + '</span>';
   }
 
   function urgentPill(e) {
     if (!e.urgent) return '';
-    return '<span class="pill pill--urgent">' + icon('bolt', 12) + 'Chi gấp</span>';
+    return '<span class="pill pill--urgent"' + pillPadStyle('bolt', 12) + '>' + icon('bolt', 12) + 'Chi gấp</span>';
   }
 
   function paymentPill(e) {
     if (!e || e.paymentMethod !== 'credit' || e.status !== 'purchased') return '';
-    return '<span class="pill ' + (e.cardPaidAt ? 'pill--purchased' : 'pill--pending') + '">' + icon('coin', 12) + esc(cardLabel(findCard(e.cardId))) + (e.cardPaidAt ? ' · Đã trả sao kê' : ' · Chờ sao kê') + '</span>';
+    return '<span class="pill ' + (e.cardPaidAt ? 'pill--purchased' : 'pill--pending') + '"' + pillPadStyle('coin', 12) + '>' + icon('coin', 12) + esc(cardLabel(findCard(e.cardId))) + (e.cardPaidAt ? ' · Đã trả sao kê' : ' · Chờ sao kê') + '</span>';
   }
 
   function urgentStateText(e) {
@@ -1055,7 +1116,8 @@ import * as api from './api.js';
     state.data.incomes.forEach(function (i) {
       items.push({ at: i.date, tone: 'income', text: '<b>' + esc(nameOf(i.member)) + '</b> đã thêm thu nhập', amount: i.amount });
     });
-    state.data.expenses.forEach(function (e) {
+    var recentExp = summaryOk() && state.summary.recentExpenses ? state.summary.recentExpenses : state.data.expenses;
+    recentExp.forEach(function (e) {
       items.push({ at: e.created, tone: '', text: '<b>' + esc(nameOf(e.requester)) + '</b> gửi yêu cầu “' + esc(e.title) + '”', amount: e.amount });
       if (e.status === 'purchased' && e.urgent) {
         items.push({
@@ -1119,6 +1181,9 @@ import * as api from './api.js';
   }
 
   function monthIncomeBy(member) {
+    if (summaryOk() && state.summary.month === currentMonthKey() && state.summary.perPerson && state.summary.perPerson[member]) {
+      return state.summary.perPerson[member].income;
+    }
     var now = new Date();
     return state.data.incomes.filter(function (i) {
       var d = toDate(i.date);
@@ -1134,12 +1199,16 @@ import * as api from './api.js';
 
   function chartData() {
     var totals = {};
+    if (summaryOk() && state.summary.report && state.summary.month === currentMonthKey()) {
+      totals = Object.assign({}, state.summary.report.spendBy || {});
+    } else {
     state.data.expenses.forEach(function (e) {
       if (e.status !== 'purchased' || !e.purchasedAt || !inThisMonth(e.purchasedAt)) return;
       if (!isConsumptionExpense(e) || isRefundedChildSpend(e)) return;
       var id = e.category || 'other';
       totals[id] = (totals[id] || 0) + e.amount;
     });
+    }
     var rows = Object.keys(totals).map(function (id) {
       var meta = categoryMeta(id);
       return { id: id, label: meta.label, color: meta.color, value: totals[id] };
@@ -1199,18 +1268,47 @@ import * as api from './api.js';
       '<ul class="chart-legend">' + legend + '</ul></div></div>';
   }
 
+  var urgentCache = { v: null, rows: [], loading: false };
+
+  function ensureUrgentQuery() {
+    if (urgentCache.loading) return;
+    if (String(urgentCache.v) === String(state.version)) return;
+    urgentCache.loading = true;
+    var version = state.version;
+    var rows = [];
+    var cursor = null;
+    function next() {
+      return api.queryList('expenses', { statusTab: 'urgent' }, cursor).then(function (res) {
+        if (!res || res.ok !== true || String(res.v) !== String(version)) return;
+        rows = rows.concat(res.rows || []);
+        if (res.nextCursor && rows.length < res.total) {
+          cursor = res.nextCursor;
+          return next();
+        }
+        urgentCache.rows = rows;
+        urgentCache.v = version;
+        mergeFetchedRows('expenses', rows);
+        render();
+      });
+    }
+    next().catch(function () { /* giữ bản dự phòng trong state.data */ }).finally(function () { urgentCache.loading = false; });
+  }
+
   function urgentBannerHtml() {
     var me = state.user;
-    var need = state.data.expenses.filter(function (e) {
+    var urgentValid = String(urgentCache.v) === String(state.version);
+    if (!urgentValid) ensureUrgentQuery();
+    var urgentSource = urgentValid ? urgentCache.rows : state.data.expenses;
+    var need = urgentSource.filter(function (e) {
       return e.status === 'purchased' && e.urgent && !e.urgentAck && e.urgentBy && e.urgentBy !== me;
     });
-    var disputed = state.data.expenses.filter(function (e) {
+    var disputed = urgentSource.filter(function (e) {
       return e.status === 'purchased' && e.urgent && e.urgentAck === 'no' && e.urgentBy === me;
     });
     var out = '';
     if (need.length) {
       var first = need[0];
-      out += '<div class="banner banner--urgent"><span class="banner-icon">' + icon('bolt', 17) + '</span>' +
+      out += '<div class="banner banner--urgent"><span class="banner-icon">' + icon('bolt', 16) + '</span>' +
         '<div class="banner-copy"><p class="banner-title">' + esc(nameOf(first.urgentBy)) + ' vừa chi gấp ' + money(first.amount) + '</p>' +
         '<p class="banner-text">' + esc(first.title) +
         (need.length > 1 ? ' · và ' + (need.length - 1) + ' khoản khác' : '') +
@@ -1219,7 +1317,7 @@ import * as api from './api.js';
     }
     if (disputed.length) {
       var second = disputed[0];
-      out += '<div class="banner banner--danger"><span class="banner-icon">' + icon('alert', 17) + '</span>' +
+      out += '<div class="banner banner--danger"><span class="banner-icon">' + icon('alert', 16) + '</span>' +
         '<div class="banner-copy"><p class="banner-title">' + esc(nameOf(otherOf(second.urgentBy))) + ' phản đối khoản chi gấp</p>' +
         '<p class="banner-text">' + esc(second.title) + ' · ' + money(second.amount) +
         (second.urgentAckNote ? ' · ' + esc(second.urgentAckNote) : '') +
@@ -1235,7 +1333,7 @@ import * as api from './api.js';
     var due = totals.overdue ? totals.overdue + ' quá hạn' : (totals.soon ? totals.soon + ' sắp đến hạn' : '');
     return '<div class="section"><div class="section-head"><div class="section-title-row">' +
       '<h2 class="section-title">Vay &amp; nợ</h2>' +
-      (due ? '<span class="pill pill--urgent">' + icon('clock', 12) + due + '</span>' : '') +
+      (due ? '<span class="pill pill--urgent"' + pillPadStyle('clock', 12) + '>' + icon('clock', 12) + due + '</span>' : '') +
       '</div><button class="section-link" type="button" data-act="nav" data-view="loans">Mở sổ vay</button></div>' +
       '<div class="card card-pad loan-summary-card">' +
       '<div class="loan-summary-row"><span>Cho vay còn thu</span><b>' + money(totals.receivable) + '</b></div>' +
@@ -1246,11 +1344,7 @@ import * as api from './api.js';
   function budgetOverviewCard() {
     var budgets = state.data.budgets.filter(function (b) { return b.amount > 0; });
     if (!budgets.length) return '';
-    var spent = {};
-    state.data.expenses.forEach(function (e) {
-      if (e.status !== 'purchased' || !isConsumptionExpense(e) || isRefundedChildSpend(e) || !inThisMonth(e.purchasedAt)) return;
-      spent[e.category] = (spent[e.category] || 0) + e.amount;
-    });
+    var spent = budgetSpent(currentMonthKey());
     var rows = budgets.map(function (b) {
       var used = spent[b.category] || 0;
       return { category: b.category, limit: b.amount, used: used, ratio: b.amount ? used / b.amount : 0 };
@@ -1336,7 +1430,9 @@ import * as api from './api.js';
     html += loanOverviewCard();
     html += budgetOverviewCard();
 
-    var todo = todoList();
+    var todoValid = String(todoCache.v) === String(state.version);
+    if (!todoValid) ensureTodoQuery();
+    var todo = todoValid ? todoCache.rows : [];
 
     html += '<div class="overview-grid">';
     html += '<div class="overview-col">';
@@ -1344,7 +1440,9 @@ import * as api from './api.js';
       (todo.length ? '<span class="count-pill">' + todo.length + '</span>' : '') + '</div>' +
       '<button class="section-link" type="button" data-act="nav" data-view="expenses">Xem tất cả</button></div>';
 
-    if (todo.length) {
+    if (!todoValid) {
+      html += '<div class="card card-pad"><p class="section-empty">Đang tải mục cần xử lý…</p></div>';
+    } else if (todo.length) {
       html += '<div class="req-list">' + todo.map(requestCard).join('') + '</div>';
     } else {
       html += '<div class="card card-pad" style="display:flex;gap:12px;align-items:center;padding:16px">' +
@@ -1693,34 +1791,83 @@ import * as api from './api.js';
     { id: 'other', label: 'Khác' }
   ];
 
-  function filterCount(id, source) {
-    source = source || state.data.expenses;
-    return source.filter(function (e) {
-      if (id === 'all') return true;
-      if (id === 'other') return e.status === 'rejected' || e.status === 'cancelled';
-      if (id === 'urgent') return !!e.urgent;
-      return e.status === id;
-    }).length;
+  var listQueryCache = { expenses: { key: '', v: null, rows: [], total: 0, counts: null, cursor: null, done: false, loading: false } };
+  var todoCache = { v: null, rows: [], loading: false };
+
+  function mergeFetchedRows(tab, rows) {
+    var arr = state.data[tab] || (state.data[tab] = []);
+    (rows || []).forEach(function (r) {
+      for (var i = 0; i < arr.length; i++) {
+        if (arr[i].id === r.id) { arr[i] = r; return; }
+      }
+      arr.push(r);
+    });
+  }
+
+  function expensesQueryKey() {
+    return JSON.stringify({ f: state.filters.expenses, tab: state.filter, v: state.version });
+  }
+
+  function ensureExpensesQuery() {
+    var c = listQueryCache.expenses;
+    var key = expensesQueryKey();
+    if (c.key === key && String(c.v) === String(state.version)) return;
+    if (c.loading && c.key === key) return;
+    c.key = key; c.v = state.version; c.rows = []; c.total = 0; c.counts = null; c.cursor = null; c.done = false;
+    fetchExpensesPage(true);
+  }
+
+  async function fetchExpensesPage(reset) {
+    var c = listQueryCache.expenses;
+    if (c.loading && !reset) return;
+    c.loading = true;
+    var requestedVersion = state.version;
+    try {
+      var res = await api.queryList('expenses', {
+        person: state.filters.expenses.person, category: state.filters.expenses.category,
+        from: state.filters.expenses.from, to: state.filters.expenses.to,
+        q: state.filters.expenses.q, statusTab: state.filter
+      }, reset ? null : c.cursor);
+      if (!res || res.ok !== true) throw new Error('load');
+      if (String(res.v) !== String(requestedVersion)) { c.loading = false; return; }
+      var seen = {};
+      var merged = reset ? [] : c.rows.slice();
+      merged.forEach(function (r) { seen[r.id] = 1; });
+      (res.rows || []).forEach(function (r) {
+        if (!seen[r.id]) { seen[r.id] = 1; merged.push(r); }
+      });
+      c.rows = merged;
+      c.total = res.total;
+      if (res.counts) c.counts = res.counts;
+      c.cursor = res.nextCursor;
+      c.done = merged.length >= res.total;
+      c.v = res.v;
+      mergeFetchedRows('expenses', res.rows || []);
+    } catch (err) { /* giữ nguyên; lần render sau sẽ thử lại */ }
+    c.loading = false;
+    render();
+  }
+
+  function ensureTodoQuery() {
+    if (todoCache.loading) return;
+    if (String(todoCache.v) === String(state.version)) return;
+    todoCache.loading = true;
+    api.queryList('expenses', { todo: true }, null).then(function (res) {
+      todoCache.loading = false;
+      if (!res || res.ok !== true || String(res.v) !== String(state.version)) return;
+      todoCache.rows = res.rows || [];
+      todoCache.v = res.v;
+      mergeFetchedRows('expenses', todoCache.rows);
+      render();
+    }).catch(function () { todoCache.loading = false; });
   }
 
   function renderExpenses() {
-    var order = { pending: 0, approved: 1, purchased: 2, rejected: 3, cancelled: 4 };
-    var base = state.data.expenses.filter(function (e) {
-      return passesFilter(e, state.filters.expenses, 'created', 'requester', 'expenses');
-    });
-    var list = base.slice().sort(function (a, b) {
-      var d = (order[a.status] || 0) - (order[b.status] || 0);
-      return d !== 0 ? d : atTime(b.created) - atTime(a.created);
-    });
-    if (state.filter !== 'all') {
-      list = list.filter(function (e) {
-        if (state.filter === 'other') return e.status === 'rejected' || e.status === 'cancelled';
-        if (state.filter === 'urgent') return !!e.urgent;
-        return e.status === state.filter;
-      });
-    }
-
-    var openCount = base.filter(function (e) { return e.status === 'pending' || e.status === 'approved'; }).length;
+    ensureExpensesQuery();
+    var c = listQueryCache.expenses;
+    var cacheValid = c.key === expensesQueryKey() && String(c.v) === String(state.version);
+    var counts = cacheValid ? c.counts : null;
+    var openCount = counts ? (counts.pending || 0) + (counts.approved || 0) : 0;
     var html = pageHead('Chi tiêu', openCount ? openCount + ' khoản đang chờ xử lý' : 'Không có khoản nào đang chờ',
       '<button class="btn btn--primary" type="button" data-act="open-expense">' + icon('plus', 18) + 'Tạo yêu cầu chi</button>');
 
@@ -1728,14 +1875,21 @@ import * as api from './api.js';
     html += filterBar('expenses');
     html += '<div class="chip-rail" role="group" aria-label="Lọc yêu cầu theo trạng thái">' +
       FILTERS.map(function (f) {
-        var count = filterCount(f.id, base);
+        var count = counts ? (f.id === 'all' ? counts.all : (counts[f.id] || 0)) : 0;
         return '<button class="chip" type="button" data-act="filter" data-filter="' + f.id + '" aria-pressed="' + (state.filter === f.id ? 'true' : 'false') + '">' +
           f.label + (count ? '<b>' + count + '</b>' : '') + '</button>';
       }).join('') + '</div>';
 
+    if (!cacheValid) {
+      html += '<div class="card card-pad"><p class="section-empty">Đang tải danh sách…</p></div>';
+      return html;
+    }
+
+    var list = c.rows;
     if (!list.length) {
-      var isAllData = state.data.expenses.length === 0;
-      var baseEmpty = base.length === 0;
+      var filtersActive = filterActive(state.filters.expenses) || state.filter !== 'all';
+      var isAllData = c.total === 0 && !filtersActive;
+      var baseEmpty = !counts || counts.all === 0;
       html += emptyState({
         icon: 'expenses',
         title: isAllData ? 'Chưa có yêu cầu chi' : (baseEmpty ? 'Không có yêu cầu phù hợp' : 'Không có yêu cầu ở mục này'),
@@ -1754,6 +1908,9 @@ import * as api from './api.js';
     }
 
     html += '<div class="req-list">' + list.map(requestCard).join('') + '</div>';
+    if (!c.done) {
+      html += '<button class="btn btn--secondary btn--block" type="button" data-act="expenses-more" ' + (c.loading ? 'disabled' : '') + '>' + (c.loading ? 'Đang tải…' : 'Xem thêm') + '</button>';
+    }
     return html;
   }
 
@@ -1768,7 +1925,7 @@ import * as api from './api.js';
   };
 
   function statusChip(label, tone, iconName) {
-    return '<span class="mini-status is-' + (tone || 'muted') + '">' +
+    return '<span class="mini-status is-' + (tone || 'muted') + '"' + (iconName ? pillPadStyle(iconName, 12) : '') + '>' +
       (iconName ? icon(iconName, 12) : '') + esc(label) + '</span>';
   }
 
@@ -1860,7 +2017,7 @@ import * as api from './api.js';
       '<div class="trade-card-head"><div class="trade-card-title">' +
       '<span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(asset.type).color + '">' + icon(assetTypeMeta(asset.type).icon, 16) + '</span>' +
       '<b>' + esc(asset.name) + '</b>' + statusChip(st.label, st.tone) +
-      (trade.urgent ? '<span class="mini-status is-warn">' + icon('bolt', 12) + 'Gấp</span>' : '') + '</div>' +
+      (trade.urgent ? '<span class="mini-status is-warn"' + pillPadStyle('bolt', 12) + '>' + icon('bolt', 12) + 'Gấp</span>' : '') + '</div>' +
       '<span class="trade-amount" data-asset-amount data-value="' + amount + '" data-format="signed">' + ((trade.kind === 'undo' || trade.kind === 'adjust') ? '—' : assetSignedText(amount)) + '</span></div>' +
       '<p class="trade-meta">' + (trade.kind === 'undo' ? 'Hoàn tác giao dịch gốc' : (trade.kind === 'adjust' ? 'Điều chỉnh ' + fmtQty(trade.adjustFrom) + ' → ' + fmtQty(trade.adjustTo) + ' ' + esc(asset.unit) :
         (isSavingCash ? assetTradeLabel(trade.kind) + ' ' + money(trade.quantity) : assetTradeLabel(trade.kind) + ' ' + fmtQty(trade.quantity) + ' ' + esc(asset.unit)))) +
@@ -2159,13 +2316,6 @@ import * as api from './api.js';
       '</div>';
 
     html += assetSplitHtml();
-    if (state.data.audit.length) {
-      html += '<div class="section"><div class="section-head"><h2 class="section-title">Hoạt động gần đây</h2></div>' +
-        '<div class="card card-pad audit-list">' + state.data.audit.slice(0, 4).map(function (a) {
-          return '<div class="audit-row"><span class="audit-dot"></span><div><b>' + esc(a.action) + '</b>' +
-            '<small>' + esc((findChild(a.by) && findChild(a.by).name) || nameOf(a.by) || a.by) + ' · ' + relTime(a.at) + '</small></div></div>';
-        }).join('') + '</div></div>';
-    }
     return html;
   }
 
@@ -2537,23 +2687,6 @@ import * as api from './api.js';
       '<button class="btn btn--secondary btn--block" type="button" data-close>Đóng</button>', 'asset-price-picker');
   }
 
-  function openMarketPricePicker(assetType, presetPrice) {
-    var list = state.data.assets.filter(function (a) { return a.type === assetType; });
-    if (!list.length) { toast('Chưa có tài sản phù hợp để áp giá.', true); return; }
-    if (list.length === 1) {
-      openAssetPriceForm(list[0].id, presetPrice);
-      return;
-    }
-    var body = '<div class="menu-list">' + list.map(function (a) {
-      return '<button class="menu-row" type="button" data-act="asset-price-preset" data-id="' + esc(a.id) + '" data-price="' + presetPrice + '">' +
-        '<span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(a.type).color + '">' + icon(assetTypeMeta(a.type).icon, 18) + '</span>' +
-        '<span class="menu-row-main"><b>' + esc(a.name) + '</b><small>' + fmtQty(a.quantity) + ' ' + esc(a.unit) + ' · ' + assetValueHtml(a.price) + '</small></span>' +
-        icon('chevron', 17) + '</button>';
-    }).join('') + '</div>';
-    openFeatureSheet('Chọn tài sản nhận giá', 'Áp giá thị trường ' + money(presetPrice) + ' cho tài sản phù hợp.', body,
-      '<button class="btn btn--secondary btn--block" type="button" data-close>Đóng</button>', 'asset-price-picker');
-  }
-
   function openAssetPriceForm(assetId, presetPrice) {
     var asset = findAsset(assetId);
     if (!asset) return;
@@ -2857,131 +2990,6 @@ import * as api from './api.js';
       '<span><small>Lãi chưa thực hiện</small><b class="' + (m.unrealized >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + m.unrealized + '" data-format="signed">' + assetSignedText(m.unrealized) + '</b></span></div></div></section>';
   }
 
-  /* ========================= WEALTH: MARKET ========================= */
-
-  function marketSourceHtml() {
-    var m = state.data.market;
-    if (!m) return '';
-    return '<div class="market-source"><span>' + icon('info', 14) + ' ' + esc(m.source) + '</span>' +
-      '<span>Cập nhật ' + fmtDate(m.updatedAt) + ' · ' + relTime(m.updatedAt) + '</span></div>' +
-      (m.stale ? '<div class="market-stale">' + icon('alert', 16) + 'Nguồn đang lỗi — đang hiển thị dữ liệu cũ, có thể trễ.</div>' : '');
-  }
-
-  function renderMarket() {
-    var m = state.data.market;
-    if (!m) return emptyState({ icon: 'market', title: 'Chưa có dữ liệu thị trường', text: 'Dữ liệu tham khảo sẽ xuất hiện tại đây khi nguồn bên ngoài được kết nối.' });
-    var tabs = [{ id: 'gold', label: 'Vàng' }, { id: 'rates', label: 'Lãi suất' }, { id: 'stocks', label: 'Chứng khoán' }, { id: 'realestate', label: 'Bất động sản' }];
-    var html = pageHead('Thị trường', 'Dữ liệu tham khảo, không phải nơi giao dịch.',
-      '<button class="btn btn--primary" type="button" data-act="refresh-market">' + icon('refresh', 17) + 'Làm mới</button>');
-    html += '<div class="chip-rail" role="group" aria-label="Chọn nhóm dữ liệu thị trường">' + tabs.map(function (t) {
-      return '<button class="chip" type="button" data-act="market-tab" data-tab="' + t.id + '" aria-pressed="' + (state.marketTab === t.id ? 'true' : 'false') + '">' + t.label + '</button>';
-    }).join('') + '</div>';
-    html += marketSourceHtml();
-    if (state.marketTab === 'gold') {
-      html += '<div class="section-head"><h2 class="section-title">Giá vàng</h2><span class="section-note">Đơn vị: lượng</span></div>' +
-        '<div class="market-grid market-grid--gold">' + m.gold.map(function (g) {
-          var spread = g.sell - g.buy;
-          var golds = state.data.assets.filter(function (a) { return a.type === 'gold'; });
-          var asset = golds.length === 1 ? golds[0] : null;
-          var priceAction = golds.length === 1
-            ? 'data-act="use-market-price" data-asset="' + asset.id + '" data-price="' + g.sell + '"'
-            : (golds.length > 1 ? 'data-act="use-market-price" data-type="gold" data-price="' + g.sell + '"' : '');
-          return '<article class="market-card"><span class="market-card-kicker">' + icon('gold', 16) + esc(g.name) + '</span>' +
-            '<div class="market-prices"><div><small>Mua vào</small><b>' + money(g.buy) + '</b></div><div><small>Bán ra</small><b>' + money(g.sell) + '</b></div></div>' +
-            '<div class="market-foot"><span>Chênh lệch ' + money(spread) + '</span>' +
-            (priceAction ? '<button class="section-link" type="button" ' + priceAction + '>Dùng giá này</button>' : '') + '</div></article>';
-        }).join('') + '</div>' +
-        '<p class="market-disclaimer">' + icon('info', 15) + ' Giá tham khảo, có thể trễ. Không dùng để thực hiện giao dịch trong ứng dụng.</p>';
-    } else if (state.marketTab === 'rates') {
-      var terms = ['1', '3', '6', '12', '24'];
-      html += '<div class="section-head"><h2 class="section-title">Lãi suất tiết kiệm</h2><span class="section-note">%/năm</span></div>' +
-        '<div class="chip-rail market-term-rail">' + terms.map(function (t) {
-          return '<button class="chip" type="button" data-act="market-term" data-term="' + t + '" aria-pressed="' + (state.marketTerm === t ? 'true' : 'false') + '">' + t + ' tháng</button>';
-        }).join('') + '</div>' +
-        '<div class="rate-table card">' + m.rates.map(function (r) {
-          return '<div class="rate-row"><span>' + esc(r.bank) + '</span><b>' + (r.terms[state.marketTerm] || '—') + '%</b></div>';
-        }).join('') + '</div>' +
-        '<p class="market-disclaimer">' + icon('info', 15) + ' Lãi suất tham khảo theo kỳ hạn ' + state.marketTerm + ' tháng, có thể thay đổi theo từng ngân hàng.</p>';
-    } else if (state.marketTab === 'stocks') {
-      html += '<div class="section-head"><h2 class="section-title">Chỉ số</h2><span class="section-note">Phiên gần nhất</span></div>' +
-        '<div class="market-grid market-grid--indices">' + m.indices.map(function (i) {
-          return '<article class="market-card market-index"><span>' + esc(i.name) + '</span><b>' + esc(i.value) + '</b>' +
-            '<em class="' + (i.change >= 0 ? 'is-income' : 'is-expense') + '">' + (i.change >= 0 ? '+' : '') + i.change + '%</em></article>';
-        }).join('') + '</div>' +
-        '<div class="section-head" style="margin-top:24px"><h2 class="section-title">Mã quan tâm</h2>' +
-        '<button class="section-link" type="button" data-act="open-watchlist">Cấu hình</button></div>' +
-        '<div class="card card-pad watch-list">' + m.watchlist.map(function (s) {
-          var asset = s.assetId ? findAsset(s.assetId) : null;
-          return '<div class="watch-row"><span class="watch-symbol">' + esc(s.symbol) + '</span><span class="watch-name">' + esc(s.name) + '</span>' +
-            '<b>' + money(s.price) + '</b><em class="' + (s.change >= 0 ? 'is-income' : 'is-expense') + '">' + (s.change >= 0 ? '+' : '') + s.change + '%</em>' +
-            (asset ? '<button class="section-link" type="button" data-act="use-market-price" data-asset="' + asset.id + '" data-price="' + s.price + '">Dùng giá</button>' : '') +
-            '</div>';
-        }).join('') + '</div>' +
-        '<p class="market-disclaimer">' + icon('info', 15) + ' Bảng giá tham khảo, không đặt lệnh mua bán trong ứng dụng.</p>';
-    } else {
-      html += '<div class="section-head"><h2 class="section-title">Bất động sản</h2><span class="section-note">Tin tham khảo</span></div>' +
-        '<div class="market-news">' + m.realEstate.map(function (n) {
-          return '<article class="market-news-card"><span class="market-news-kicker">' + icon('realestate', 16) + esc(n.area) + '</span>' +
-            '<h3>' + esc(n.title) + '</h3><p>' + esc(n.note) + '</p><small>Nguồn: ' + esc(n.source) + '</small>' +
-            (n.url ? '<a class="section-link market-news-link" href="' + esc(n.url) + '" target="_blank" rel="noopener">Đọc tại nguồn</a>' : '') +
-            '</article>';
-        }).join('') + '</div>' +
-        '<p class="market-disclaimer">' + icon('info', 15) + ' Dữ liệu bất động sản chỉ mang tính tham khảo; chưa có giao dịch trong ứng dụng.</p>';
-    }
-    return html;
-  }
-
-  function openWatchlistForm() {
-    var m = state.data.market;
-    if (!m) return;
-    var rows = (m.watchlist || []).map(function (s) {
-      return '<div class="watch-row"><span class="watch-symbol">' + esc(s.symbol) + '</span>' +
-        '<span class="watch-name">' + esc(s.name) + '</span><b>' + money(s.price) + '</b>' +
-        '<button class="btn btn--ghost btn--sm" type="button" data-act="remove-watch" data-symbol="' + esc(s.symbol) + '">Xoá</button></div>';
-    }).join('');
-    var assetOptions = '<option value="">Không liên kết</option>' + state.data.assets.map(function (a) {
-      return '<option value="' + esc(a.id) + '">' + esc(a.name) + '</option>';
-    }).join('');
-    var body = (rows ? '<div class="watch-list" style="margin-bottom:16px">' + rows + '</div>' : '<p class="section-empty">Chưa có mã nào.</p>') +
-      '<div class="form-grid"><label class="field"><span>Mã</span><input class="input" id="fWatchSymbol" maxlength="12" placeholder="FPT" autocomplete="off"></label>' +
-      '<label class="field"><span>Tên</span><input class="input" id="fWatchName" maxlength="40" placeholder="FPT Corp" autocomplete="off"></label>' +
-      '<label class="field"><span>Giá tham khảo</span><input class="input" id="fWatchPrice" inputmode="numeric" placeholder="0"></label>' +
-      '<label class="field"><span>Tài sản liên kết</span><select class="input" id="fWatchAsset">' + assetOptions + '</select></label></div>' +
-      '<p class="form-note">' + icon('info', 16) + '<span>Mã trùng sẽ cập nhật giá và tên. Danh sách này chỉ để tham khảo, không đặt lệnh.</span></p>';
-    openFeatureSheet('Cấu hình mã quan tâm', 'Thêm, sửa hoặc xoá mã theo dõi.', body,
-      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--primary" type="button" data-act="save-watch">' + icon('plus', 17) + 'Lưu mã</button>', 'watchlist-form');
-  }
-
-  function saveWatchFromForm(btn) {
-    var symbol = fieldValue('fWatchSymbol').trim().toUpperCase();
-    var price = fieldNumber('fWatchPrice');
-    if (!validateFields([
-      { el: $('#fWatchSymbol'), ok: !!symbol, message: 'Nhập mã cần theo dõi.' },
-      { el: $('#fWatchPrice'), ok: price > 0, message: 'Nhập giá lớn hơn 0.' }
-    ])) return;
-    runBusy(btn, 'Đang lưu…', async function () {
-      try {
-        await api.saveWatchlistItem({ symbol: symbol, name: fieldValue('fWatchName').trim() || symbol, price: price, assetId: fieldValue('fWatchAsset') });
-        await refreshData(true);
-        openWatchlistForm();
-        toast('Đã lưu mã quan tâm');
-      } catch (err) { fail(err); }
-    });
-  }
-
-  function removeWatchFromButton(btn) {
-    var symbol = btn.getAttribute('data-symbol');
-    runBusy(btn, 'Đang xoá…', async function () {
-      try {
-        await api.deleteWatchlistItem(symbol);
-        await refreshData(true);
-        openWatchlistForm();
-        toast('Đã xoá mã quan tâm');
-      } catch (err) { fail(err); }
-    });
-  }
-
   /* ========================= WEALTH: CHILDREN ========================= */
 
   var CHILD_REQUEST_LABELS = {
@@ -3051,7 +3059,7 @@ import * as api from './api.js';
       '<div class="child-request-foot">' + statusChip(st.label, st.tone) +
       ((row.status === 'pending' || row.status === 'approved') ? approvalChipsHtml(row.agreed) : '') +
       (row.status === 'refund_pending' ? refundChipsHtml(row.refundAgreed) : '') +
-      (row.urgent ? '<span class="mini-status is-warn">' + icon('bolt', 12) + 'Duyệt gấp</span>' : '') +
+      (row.urgent ? '<span class="mini-status is-warn"' + pillPadStyle('bolt', 12) + '>' + icon('bolt', 12) + 'Duyệt gấp</span>' : '') +
       (row.urgentAck === 'ok' ? '<span class="mini-status is-ok">Đã xác nhận gấp</span>' : '') +
       (row.urgentAck === 'no' ? '<span class="mini-status is-bad">Phản đối gấp</span>' : '') +
       (row.overLimit ? '<span class="mini-status is-warn">Vượt hạn mức</span>' : '') +
@@ -3491,7 +3499,6 @@ import * as api from './api.js';
       { id: 'cards', label: 'Thẻ tín dụng', icon: 'coin', sub: 'Thẻ đã lưu & sao kê chờ trả' },
       { id: 'children', label: 'Con', icon: 'child', sub: 'Hạn mức và yêu cầu của con' },
       { id: 'report', label: 'Báo cáo', icon: 'report', sub: 'Dòng tiền và tài sản' },
-      { id: 'market', label: 'Thị trường', icon: 'market', sub: 'Giá và lãi suất tham khảo' }
     ];
     var body = '<div class="menu-list">' + items.map(function (item) {
       return '<button class="menu-row" type="button" data-act="nav" data-view="' + item.id + '">' +
@@ -3538,7 +3545,6 @@ import * as api from './api.js';
     else if (view === 'loans') content.innerHTML = renderLoans();
     else if (view === 'report') content.innerHTML = renderReport();
     else if (view === 'assets') content.innerHTML = renderAssets();
-    else if (view === 'market') content.innerHTML = renderMarket();
     else if (view === 'children') content.innerHTML = renderChildren();
     else if (view === 'cards') content.innerHTML = renderCards();
     else content.innerHTML = renderOverview();
@@ -3555,7 +3561,7 @@ import * as api from './api.js';
     if (state.restricted) { state.view = 'restricted'; render(); return; }
     var allowed = state.childMode
       ? ['child-home', 'child-contribute']
-      : ['overview', 'income', 'expenses', 'loans', 'report', 'assets', 'market', 'children', 'cards'];
+      : ['overview', 'income', 'expenses', 'loans', 'report', 'assets', 'children', 'cards'];
     if (allowed.indexOf(view) === -1) view = state.childMode ? 'child-home' : 'overview';
     state.view = view;
     render();
@@ -3566,6 +3572,11 @@ import * as api from './api.js';
   }
 
   function findExpense(id) {
+    var c = listQueryCache && listQueryCache.expenses;
+    if (c && c.rows) {
+      var hit = c.rows.filter(function (e) { return e.id === id; })[0];
+      if (hit) return hit;
+    }
     return state.data.expenses.filter(function (e) { return e.id === id; })[0];
   }
 
@@ -4055,7 +4066,7 @@ import * as api from './api.js';
         }
       }
       if (!result) {
-        result = { ok: false, error: (batchError && batchError.message) || 'Không nhận được phản hồi từ Google.' };
+        result = { ok: false, error: (batchError && batchError.message) || 'Không nhận được phản hồi từ máy chủ.' };
       }
       if (result.ok) {
         if (result.skipped) skipCount += 1;
@@ -4189,7 +4200,7 @@ import * as api from './api.js';
     var isBuyer = e.urgentBy === state.user;
     var who = acker ? nameOf(acker) : 'người còn lại';
     if (!e.urgentAck) {
-      return '<div class="banner banner--urgent"><span class="banner-icon">' + icon('bolt', 17) + '</span>' +
+      return '<div class="banner banner--urgent"><span class="banner-icon">' + icon('bolt', 16) + '</span>' +
         '<div class="banner-copy"><p class="banner-title">Khoản này đã chi gấp</p>' +
         '<p class="banner-text">Không chờ duyệt trước. ' + esc(nameOf(e.urgentBy)) + ' đã chi ' + money(e.amount) +
         (isBuyer ? ' và đang chờ ' + esc(who) + ' xác nhận sau.' : ' và đang chờ bạn xác nhận.') +
@@ -4201,7 +4212,7 @@ import * as api from './api.js';
         '<p class="banner-text">' + (isBuyer ? esc(who) + ' đã xác nhận' : 'Bạn đã xác nhận') +
         ' khoản chi gấp này' + (e.urgentAckAt ? ' · ' + fmtDate(e.urgentAckAt) : '') + '.</p></div></div>';
     }
-    return '<div class="banner banner--danger"><span class="banner-icon">' + icon('alert', 17) + '</span>' +
+    return '<div class="banner banner--danger"><span class="banner-icon">' + icon('alert', 16) + '</span>' +
       '<div class="banner-copy"><p class="banner-title">Khoản chi gấp bị phản đối</p>' +
       '<p class="banner-text">' + (isBuyer ? esc(who) + ' phản đối' : 'Bạn đã phản đối') +
       (e.urgentAckNote ? ': ' + esc(e.urgentAckNote) : '.') + ' Tiền vẫn đã trừ vì đã chi thật.</p></div></div>';
@@ -4319,7 +4330,7 @@ import * as api from './api.js';
 
     foot.innerHTML = '<button class="btn btn--secondary" type="button" data-close>Huỷ</button>' +
       (urgentMode
-        ? '<button class="btn btn--urgent" type="button" data-act="confirm-urgent" data-id="' + e.id + '">' + icon('bolt', 17) + 'Chi gấp ngay</button>'
+        ? '<button class="btn btn--urgent" type="button" data-act="confirm-urgent" data-id="' + e.id + '">' + icon('bolt', 16) + 'Chi gấp ngay</button>'
         : '<button class="btn btn--primary" type="button" data-act="confirm-buy" data-id="' + e.id + '">' + icon('check', 17) + 'Đã mua</button>');
     openDialog($('#purchaseSheet'), '#purchaseSheet [data-close]');
   }
@@ -5206,7 +5217,7 @@ import * as api from './api.js';
     var hashView = (location.hash || '').replace('#', '');
     var allowed = state.childMode
       ? ['child-home', 'child-contribute']
-      : ['overview', 'income', 'expenses', 'loans', 'report', 'assets', 'market', 'children', 'cards'];
+      : ['overview', 'income', 'expenses', 'loans', 'report', 'assets', 'children', 'cards'];
     state.view = allowed.indexOf(hashView) !== -1 ? hashView : (state.childMode ? 'child-home' : 'overview');
     $('#loginView').hidden = true;
     $('#appView').hidden = false;
@@ -5227,13 +5238,14 @@ import * as api from './api.js';
       clearInterval(state.pollTimer);
       state.pollTimer = null;
     }
+    api.stopLive();
     state.user = null;
     state.profile = null;
     state.members = [];
     state.data = {
       incomes: [], expenses: [], loans: [], loanPayments: [], budgets: [],
       assets: [], assetTrades: [], children: [], allowances: [], childRequests: [],
-      creditCards: [], contributions: [], market: null, audit: [], fakeBalance: 0, fakeBalanceNote: ''
+      creditCards: [], contributions: [], fakeBalance: 0, fakeBalanceNote: ''
     };
     state.childMode = false;
     state.childId = null;
@@ -5264,7 +5276,9 @@ import * as api from './api.js';
     state.balanceVisible = state.amountsVisible;
     state.filter = 'all';
     state.refreshing = false;
+    state.syncing = false;
     state.version = null;
+    state.summary = null;
     state.checking = false;
     state.reportMonth = monthKey(new Date().toISOString());
     state.filters = {
@@ -5273,33 +5287,137 @@ import * as api from './api.js';
     };
   }
 
+  // Server chỉ gửi những tab vừa đổi (delta), nên ở đây chỉ thay khoá có mặt.
+  // Khoá vắng mặt = giữ nguyên dữ liệu đang có trong máy, không xoá.
+  var DATA_LISTS = ['incomes', 'expenses', 'loans', 'loanPayments', 'budgets', 'assets',
+    'assetTrades', 'children', 'allowances', 'childRequests', 'contributions',
+    'creditCards'];
+
+  // Lưu snapshot dữ liệu vào IndexedDB: mở lại app vẽ ngay từ bản đã lưu
+  // rồi đối chiếu delta với server (thay vì tải toàn bộ mỗi lần reload).
+  // Snapshot chỉ dùng khi thuộc đúng tài khoản của token hiện tại.
+  function tokenUserIdApp() {
+    try {
+      var raw = (localStorage.getItem('sochitieu.token') || '').split('.')[0];
+      if (!raw) return '';
+      return (JSON.parse(atob(raw.replace(/-/g, '+').replace(/_/g, '/'))) || {}).id || '';
+    } catch (err) { return ''; }
+  }
+
+  function idbOpen() {
+    return new Promise(function (resolve) {
+      try {
+        var req = indexedDB.open('sochitieu-cache', 1);
+        req.onupgradeneeded = function () { req.result.createObjectStore('snap'); };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { resolve(null); };
+      } catch (err) { resolve(null); }
+    });
+  }
+
+  function idbSave(snap) {
+    idbOpen().then(function (db) {
+      if (!db) return;
+      try {
+        var tx = db.transaction('snap', 'readwrite');
+        tx.objectStore('snap').put(snap, 'current');
+        tx.oncomplete = function () { db.close(); };
+      } catch (err) { /* bỏ qua */ }
+    });
+  }
+
+  function idbLoad() {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        if (!db) { resolve(null); return; }
+        try {
+          var req = db.transaction('snap', 'readonly').objectStore('snap').get('current');
+          req.onsuccess = function () { resolve(req.result || null); };
+          req.onerror = function () { resolve(null); };
+        } catch (err) { resolve(null); }
+      });
+    });
+  }
+
+  function idbClear() {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        if (!db) { resolve(); return; }
+        try {
+          var tx = db.transaction('snap', 'readwrite');
+          tx.objectStore('snap').delete('current');
+          tx.oncomplete = function () { db.close(); resolve(); };
+          tx.onerror = function () { resolve(); };
+        } catch (err) { resolve(); }
+      });
+    });
+  }
+
+  function snapshotPayload() {
+    return {
+      ok: true, v: state.version, me: state.profile,
+      members: state.members, adults: state.adults, childMode: state.childMode,
+      restricted: state.restricted, decoyNote: state.decoyNote,
+      child: state.childId ? { id: state.childId } : null,
+      incomes: state.data.incomes, expenses: state.data.expenses,
+      loans: state.data.loans, loanPayments: state.data.loanPayments,
+      budgets: state.data.budgets, assets: state.data.assets,
+      assetTrades: state.data.assetTrades, children: state.data.children,
+      allowances: state.data.allowances, childRequests: state.data.childRequests,
+      contributions: state.data.contributions, creditCards: state.data.creditCards,
+      fakeBalance: state.data.fakeBalance, fakeBalanceNote: state.data.fakeBalanceNote,
+      summary: state.summary || null
+    };
+  }
+
+  var snapshotTimer = null;
+
+  function writeSnapshot() {
+    // Đang tải dở các trang thì không lưu: snapshot phải luôn đầy đủ.
+    if (!state.profile || !state.profile.id || state.syncing) return;
+    idbSave({ userId: state.profile.id, savedAt: Date.now(), payload: snapshotPayload() });
+  }
+
+  // Gộp các lần lưu snapshot trong 1,2 giây: dữ liệu lớn không làm giật máy.
+  function persistSnapshot() {
+    if (!state.profile || !state.profile.id) return;
+    if (snapshotTimer) return;
+    snapshotTimer = setTimeout(function () {
+      snapshotTimer = null;
+      writeSnapshot();
+    }, 1200);
+  }
+
+  function persistSnapshotNow() {
+    if (snapshotTimer) { clearTimeout(snapshotTimer); snapshotTimer = null; }
+    writeSnapshot();
+  }
+
   function applyData(data) {
+    if (!data) { state.loading = false; return; }
+    if (data.notModified) {
+      state.loading = false;
+      state.lastSync = Date.now();
+      if (data.v !== undefined) state.version = String(data.v);
+      return;
+    }
     if (data.me) {
       state.user = data.me.id;
       state.profile = data.me;
     }
-    state.members = data.members || [];
-    state.adults = data.adults || [];
-    state.childMode = !!data.childMode;
-    state.restricted = !!data.restricted;
-    state.decoyNote = data.decoyNote || '';
-    state.childId = data.child ? data.child.id : null;
-    state.data.incomes = data.incomes || [];
-    state.data.expenses = data.expenses || [];
-    state.data.loans = data.loans || [];
-    state.data.loanPayments = data.loanPayments || [];
-    state.data.budgets = data.budgets || [];
-    state.data.assets = data.assets || [];
-    state.data.assetTrades = data.assetTrades || [];
-    state.data.children = data.children || [];
-    state.data.allowances = data.allowances || [];
-    state.data.childRequests = data.childRequests || [];
-    state.data.contributions = data.contributions || [];
-      state.data.creditCards = data.creditCards || [];
-    state.data.market = data.market || null;
-    state.data.audit = data.audit || [];
-    state.data.fakeBalance = data.fakeBalance || 0;
-    state.data.fakeBalanceNote = data.fakeBalanceNote || '';
+    if (data.members !== undefined) state.members = data.members || [];
+    if (data.adults !== undefined) state.adults = data.adults || [];
+    if (data.childMode !== undefined) state.childMode = !!data.childMode;
+    if (data.restricted !== undefined) state.restricted = !!data.restricted;
+    if (data.decoyNote !== undefined) state.decoyNote = data.decoyNote || '';
+    if (data.child !== undefined) state.childId = data.child ? data.child.id : null;
+    for (var i = 0; i < DATA_LISTS.length; i++) {
+      var key = DATA_LISTS[i];
+      if (data[key] !== undefined) state.data[key] = data[key] || [];
+    }
+    if (data.fakeBalance !== undefined) state.data.fakeBalance = data.fakeBalance || 0;
+    if (data.fakeBalanceNote !== undefined) state.data.fakeBalanceNote = data.fakeBalanceNote || '';
+    if (data.summary !== undefined) state.summary = data.summary || null;
     if (state.childMode) {
       state.members = [];
       if (['child-home', 'child-contribute'].indexOf(state.view) === -1) state.view = 'child-home';
@@ -5307,6 +5425,34 @@ import * as api from './api.js';
     state.loading = false;
     state.lastSync = Date.now();
     if (data.v !== undefined) state.version = String(data.v);
+  }
+
+  // Tải đủ các trang rồi mới áp dụng; nếu dữ liệu đổi giữa chừng thì thử lại
+  // từ đầu (tối đa 3 lần) để không bao giờ hiển thị số liệu dở dang.
+  async function refreshSummary() {
+    try {
+      var s = await api.summary(state.reportMonth || undefined);
+      if (s && s.ok !== false && state.loggedIn) state.summary = s;
+    } catch (err) { /* giữ bản tự tính tại máy */ }
+  }
+
+  async function fetchComplete(loader) {
+    var lastErr = null;
+    state.syncing = true;
+    try {
+      for (var attempt = 0; attempt < 3; attempt++) {
+        var data = await loader();
+        try {
+          return await api.fetchAllPages(data);
+        } catch (err) {
+          lastErr = err;
+          if (!err || err.code !== 'stale') throw err;
+        }
+      }
+      throw lastErr || new Error('Không tải đủ dữ liệu.');
+    } finally {
+      state.syncing = false;
+    }
   }
 
   var refreshPromise = null;
@@ -5317,10 +5463,17 @@ import * as api from './api.js';
       return refreshPromise.then(function () { return refreshData(silent); });
     }
     state.refreshing = true;
-    refreshPromise = (state.childPreview && state.childId ? api.loadChild(state.childId) : api.load()).then(function (data) {
+    refreshPromise = fetchComplete(function () {
+      return state.childPreview && state.childId ? api.loadChild(state.childId) : api.load();
+    }).then(async function (data) {
       if (!state.loggedIn) return;
       applyData(data);
       render();
+      persistSnapshot();
+      await refreshSummary();
+      if (!state.loggedIn) return;
+      render();
+      persistSnapshot();
     }).catch(function (err) {
       if (err && err.code === 'auth') {
         stopSession();
@@ -5330,6 +5483,7 @@ import * as api from './api.js';
       }
     }).finally(function () {
       state.refreshing = false;
+    state.syncing = false;
       refreshPromise = null;
     });
     return refreshPromise;
@@ -5340,9 +5494,14 @@ import * as api from './api.js';
       clearInterval(state.pollTimer);
       state.pollTimer = null;
     }
+    api.stopLive();
+    idbClear();
     api.logout();
   }
 
+  // Đồng bộ realtime qua WebSocket là chính. Interval 60 giây bên dưới chỉ là
+  // lưới an toàn: khi WebSocket khoẻ, checkForChanges trả về ngay trong máy
+  // (0 request); chỉ khi rớt WebSocket nó mới thực sự gọi poll version.
   function startVersionWatch() {
     if (state.pollTimer) clearInterval(state.pollTimer);
     state.pollTimer = setInterval(function () {
@@ -5350,10 +5509,27 @@ import * as api from './api.js';
         checkForChanges(false);
       }
     }, 60000);
+    startLiveSync();
+  }
+
+  // Realtime: máy khác vừa ghi dữ liệu thì tải lại ngay, không chờ 60 giây.
+  function startLiveSync() {
+    api.startLive(function (version) {
+      if (!state.loggedIn || state.refreshing || state.busy || state.checking) return;
+      if (String(version) === String(state.version)) return;
+      refreshData(true);
+    });
   }
 
   async function checkForChanges(force) {
     if (!state.loggedIn || state.checking || state.loading) return;
+    // Realtime đang khoẻ và dữ liệu đang đồng bộ: không gửi request nào cả.
+    // Hàm poll (interval 60s / focus / visibility) chỉ còn tác dụng khi
+    // WebSocket rớt hoặc khi version trong máy bị lệch.
+    if (!force && api.isLiveConnected()) {
+      var liveV = api.currentVersion();
+      if (liveV !== null && String(liveV) === String(state.version)) return;
+    }
     state.checking = true;
     try {
       var res = await api.version();
@@ -5372,10 +5548,24 @@ import * as api from './api.js';
 
   async function startSession() {
     enterApp(true);
+    var restoredApplied = false;
     try {
-      var data = await api.load();
+      var snapshot = null;
+      try { snapshot = await idbLoad(); } catch (err) { snapshot = null; }
+      if (snapshot && snapshot.payload && String(snapshot.userId || '') === String(tokenUserIdApp())) {
+        api.restoreSync();
+        applyData(snapshot.payload);
+        state.loading = false;
+        render();
+        restoredApplied = true;
+      }
+      var data = await fetchComplete(function () { return api.load(); });
       applyData(data);
       render();
+      persistSnapshot();
+      await refreshSummary();
+      render();
+      persistSnapshot();
       startVersionWatch();
       restoreApprovalQueue();
     } catch (err) {
@@ -5386,7 +5576,14 @@ import * as api from './api.js';
         return;
       }
       state.loading = false;
-      showAccessDenied((err && err.message) || 'Không tải được dữ liệu từ Google Sheet.');
+      if (restoredApplied) {
+        render();
+        toast('Không tải được dữ liệu mới. Đang hiển thị bản đã lưu.', true);
+        startVersionWatch();
+        restoreApprovalQueue();
+      } else {
+        showAccessDenied((err && err.message) || 'Không tải được dữ liệu từ máy chủ.');
+      }
     }
   }
   /* ============================ LOANS ============================ */
@@ -5454,7 +5651,7 @@ import * as api from './api.js';
     };
   }
 
-  function loanTotals() {
+  function loanTotalsLocal() {
     var out = { count: 0, receivable: 0, payable: 0, soon: 0, overdue: 0, closed: 0 };
     state.data.loans.forEach(function (loan) {
       var s = loanStats(loan);
@@ -5466,6 +5663,11 @@ import * as api from './api.js';
       else if (s.dueState === 'soon') out.soon++;
     });
     return out;
+  }
+
+  function loanTotals() {
+    if (summaryOk() && state.summary.loans) return Object.assign({}, state.summary.loans);
+    return loanTotalsLocal();
   }
 
   function loanDueCount() {
@@ -6154,6 +6356,14 @@ import * as api from './api.js';
   }
 
   function monthTotals(key) {
+    if (summaryOk() && state.summary.month === key && state.summary.report) {
+      var r = state.summary.report;
+      return {
+        key: key, realIn: r.realIn, otherIn: r.otherIn, spend: r.spend, debt: r.debt,
+        countIn: r.countIn, countOut: r.countOut,
+        incomeBy: r.incomeBy || {}, spendBy: r.spendBy || {}, flows: r.flows
+      };
+    }
     var incomes = state.data.incomes.filter(function (i) { return monthKey(i.date) === key; });
     var expenses = state.data.expenses.filter(function (e) {
       return e.status === 'purchased' && monthKey(e.purchasedAt) === key;
@@ -6199,6 +6409,9 @@ import * as api from './api.js';
   }
 
   function endBalance(key) {
+    if (summaryOk() && state.summary.month === key && typeof state.summary.endBalance === 'number') {
+      return state.summary.endBalance;
+    }
     var bounds = monthBounds(key);
     var totalIn = state.data.incomes.reduce(function (s, i) {
       var d = toDate(i.date);
@@ -6265,6 +6478,9 @@ import * as api from './api.js';
   }
 
   function budgetSpent(key) {
+    if (summaryOk() && state.summary.month === key && state.summary.report) {
+      return Object.assign({}, state.summary.report.spendBy || {});
+    }
     var spent = {};
     state.data.expenses.forEach(function (e) {
       if (e.status !== 'purchased' || !isConsumptionExpense(e) || isRefundedChildSpend(e) || monthKey(e.purchasedAt) !== key) return;
@@ -6315,6 +6531,9 @@ import * as api from './api.js';
     var months = [];
     for (var i = 5; i >= 0; i--) months.push(shiftMonth(key, -i));
     var data = months.map(function (m) {
+      var st = summaryOk() && state.summary.month === key && state.summary.trend
+        ? state.summary.trend.filter(function (x) { return x.key === m; })[0] : null;
+      if (st) return { key: m, income: st.income, spend: st.spend };
       var t = monthTotals(m);
       return { key: m, income: t.realIn, spend: t.spend };
     });
@@ -6347,6 +6566,8 @@ import * as api from './api.js';
       var spent = state.data.expenses.filter(function (e) {
         return e.requester === m.id && e.status === 'purchased' && isConsumptionExpense(e) && !isRefundedChildSpend(e) && monthKey(e.purchasedAt) === key;
       }).reduce(function (s, e) { return s + e.amount; }, 0);
+      var sp = summaryOk() && state.summary.month === key && state.summary.perPerson ? state.summary.perPerson[m.id] : null;
+      if (sp) { income = sp.income; spent = sp.spent; }
       return '<div class="person-report-row">' + avatar(m.id, 'avatar--sm') +
         '<div class="person-text"><p class="person-name">' + esc(m.name || 'Thành viên') + '</p>' +
         '<p class="person-role">Thu nhập · chi tiêu</p></div>' +
@@ -6379,6 +6600,10 @@ import * as api from './api.js';
     });
     var bought = trades.filter(function (t) { return t.kind === 'buy' && t.source === 'fund'; }).reduce(function (s, t) { return s + (Number(t.quantity) || 0) * (Number(t.price) || 0) + (Number(t.fee) || 0); }, 0);
     var sold = trades.filter(function (t) { return t.kind === 'sell' && t.source === 'fund'; }).reduce(function (s, t) { return s + (Number(t.quantity) || 0) * (Number(t.price) || 0) - (Number(t.fee) || 0); }, 0);
+    if (summaryOk() && state.summary.month === key && state.summary.assets) {
+      bought = state.summary.assets.boughtMonth || 0;
+      sold = state.summary.assets.soldMonth || 0;
+    }
     return '<div class="section"><div class="section-head"><h2 class="section-title">Tài sản &amp; đầu tư</h2>' +
       '<button class="section-link" type="button" data-act="nav" data-view="assets">Mở tài sản</button></div>' +
       '<div class="card card-pad asset-report-card">' +
@@ -6547,10 +6772,14 @@ import * as api from './api.js';
     toast('Đã tải file thu nhập');
   }
 
-  function exportExpenses() {
+  async function exportExpenses() {
     var header = ['Tạo lúc', 'Mua lúc', 'Tên', 'Số tiền', 'Nhóm', 'Lý do', 'Người gửi', 'Trạng thái',
       'Chi gấp', 'Xác nhận gấp', 'Ghi chú gấp', 'Lý do từ chối', 'Lý do huỷ', 'Từ sổ vay'];
-    var rows = state.data.expenses.slice().sort(function (a, b) { return atTime(b.created) - atTime(a.created); })
+    var allRows;
+    try {
+      allRows = await api.queryAllExpenses();
+    } catch (err) { fail(err); return; }
+    var rows = allRows.slice().sort(function (a, b) { return atTime(b.created) - atTime(a.created); })
       .map(function (e) {
         var ack = e.urgentAck === 'ok' ? 'Đã xác nhận' : (e.urgentAck === 'no' ? 'Phản đối' : (e.urgent ? 'Chờ xác nhận' : ''));
         return [
@@ -6700,6 +6929,8 @@ import * as api from './api.js';
         btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>Đang đăng nhập…';
         try {
           await api.login(email, pass);
+          await idbClear();
+          api.clearSync();
           await startSession();
         } catch (err) {
           alertBox.textContent = (err && err.message) || 'Email hoặc mật khẩu không đúng.';
@@ -7099,18 +7330,22 @@ import * as api from './api.js';
         case 'report-prev':
           state.reportMonth = shiftMonth(state.reportMonth, -1);
           render();
+          refreshSummary().then(function () { render(); });
           break;
         case 'report-next':
           if (state.reportMonth < currentMonthKey()) {
             state.reportMonth = shiftMonth(state.reportMonth, 1);
             render();
+            refreshSummary().then(function () { render(); });
           }
           break;
         case 'report-current':
           state.reportMonth = currentMonthKey();
           render();
+          refreshSummary().then(function () { render(); });
           break;
         case 'edit-budgets': openBudgetForm(); break;
+        case 'expenses-more': fetchExpensesPage(false); break;
         case 'open-export': openExportSheet(); break;
         case 'toggle-balance': toggleBalance(); break;
         case 'export-income': exportIncomes(); break;
@@ -7440,52 +7675,6 @@ import * as api from './api.js';
             childId: state.featureChildId
           });
           break;
-        case 'refresh-market':
-          runBusy(trigger, 'Đang làm mới…', async function () {
-            try {
-              var marketRes = await api.refreshMarket();
-              state.data.market = marketRes.market;
-              render();
-              toast('Đã cập nhật dữ liệu thị trường');
-            } catch (err) { fail(err); }
-          });
-          break;
-        case 'simulate-market-stale':
-          runBusy(trigger, 'Đang tải…', async function () {
-            try {
-              var staleRes = await api.refreshMarket({ stale: true });
-              state.data.market = staleRes.market;
-              render();
-              toast('Đang hiển thị dữ liệu cũ để kiểm tra');
-            } catch (err) { fail(err); }
-          });
-          break;
-        case 'market-tab':
-          state.marketTab = trigger.getAttribute('data-tab') || 'gold';
-          render();
-          break;
-        case 'market-term':
-          state.marketTerm = trigger.getAttribute('data-term') || '12';
-          render();
-          break;
-        case 'open-watchlist': openWatchlistForm(); break;
-        case 'save-watch': saveWatchFromForm(trigger); break;
-        case 'remove-watch': removeWatchFromButton(trigger); break;
-        case 'use-market-price':
-          var marketPrice = Number(trigger.getAttribute('data-price')) || 0;
-          var marketAssetId = trigger.getAttribute('data-asset');
-          var marketAssetType = trigger.getAttribute('data-type');
-          if (marketAssetId) {
-            state.featureId = marketAssetId;
-            openAssetPriceForm(marketAssetId, marketPrice);
-          } else if (marketAssetType) {
-            openMarketPricePicker(marketAssetType, marketPrice);
-          }
-          break;
-        case 'asset-price-preset':
-          state.featureId = id;
-          openAssetPriceForm(id, Number(trigger.getAttribute('data-price')) || 0);
-          break;
         case 'forgot': openForgotSheet(); break;
         default: break;
       }
@@ -7549,13 +7738,19 @@ import * as api from './api.js';
     window.addEventListener('focus', function () {
       if (state.loggedIn) checkForChanges(false);
     });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') persistSnapshotNow();
+    });
+    window.addEventListener('pagehide', function () {
+      persistSnapshotNow();
+    });
     window.addEventListener('resize', updateChipRailOverflow, { passive: true });
 
     if (!api.isConfigured()) {
       showLogin();
       var alertBox = $('#loginAlert');
       if (alertBox) {
-        alertBox.textContent = 'Chưa dán URL Apps Script. Mở assets/api.js và thay PASTE_APPS_SCRIPT_EXEC_URL bằng URL /exec sau khi deploy.';
+        alertBox.textContent = 'Chưa cấu hình địa chỉ máy chủ. Mở assets/api.js và đặt API_URL thành địa chỉ Worker sau khi deploy.';
         alertBox.hidden = false;
       }
       var btn = $('#loginBtn');

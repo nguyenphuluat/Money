@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sochitieu",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      { "name": "FAMILY", "class_name": "FamilyDB" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["FamilyDB"] }
+  ],
+  // R2 yêu cầu thêm thẻ thanh toán để kích hoạt (kể cả trong hạn mức miễn phí),
+  // nên mặc định KHÔNG bật để deploy không cần thẻ. Sao lưu vẫn dùng được bằng
+  // GET /__export (tải JSON về máy). Muốn bật lại sao lưu tự động lên R2 thì:
+  //   1) npx wrangler r2 bucket create sochitieu-backups
+  //   2) bỏ chú thích khối dưới và deploy lại
+  // "r2_buckets": [
+  //   { "binding": "BACKUP_BUCKET", "bucket_name": "sochitieu-backups" }
+  // ],
+  "observability": { "enabled": true, "head_sampling_rate": 0.25, "redact_query_string": true }
+}

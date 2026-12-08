@@ -1,0 +1,17 @@
+{
+  "name": "sochitieu-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node test/e2e.mjs",
+    "test:mega": "node test/mega.mjs",
+    "test:mega-huge": "node test/gen-huge.mjs && node -e \"process.env.HUGE='1'\" && node test/mega.mjs",
+    "gen:huge": "node test/gen-huge.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4",
+    "xlsx": "^0.18.5"
+  }
+}
