@@ -126,6 +126,7 @@ var WRITE_ACTIONS = {
   addExpense: 1,
   updateExpense: 1,
   approve: 1,
+  approveMany: 1,
   reject: 1,
   cancel: 1,
   purchase: 1,
@@ -248,6 +249,7 @@ function dispatch(action, me, body) {
     case 'addExpense': return doAddExpense(me, body);
     case 'updateExpense': return doUpdateExpense(me, body);
     case 'approve': return doApprove(me, body);
+    case 'approveMany': return doApproveMany(me, body);
     case 'reject': return doReject(me, body);
     case 'cancel': return doCancel(me, body);
     case 'purchase': return doPurchase(me, body);
@@ -1160,6 +1162,54 @@ function doApprove(me, body) {
   }
   updateById('expenses', body.id, patch);
   return { ok: true, approved: all, approvedAt: patch.approvedAt || '' };
+}
+
+/* Duyệt gộp: một lần gọi xử lý lần lượt nhiều yêu cầu, tránh mỗi yêu cầu một vòng mạng. */
+var APPROVE_MANY_ACTIONS = {
+  approve: 1,
+  approveChildRequest: 1,
+  urgentChildRequest: 1,
+  ackChildUrgent: 1,
+  completeChildRequest: 1,
+  confirmChildRefund: 1,
+  confirmContribution: 1,
+  approveAssetTrade: 1,
+  completeAssetTrade: 1,
+  ackAssetUrgent: 1
+};
+
+var APPROVE_MANY_LIMIT = 20;
+
+function approveManySkipped(message) {
+  return /đã được xử lý|không còn tồn tại|Không tìm thấy|không còn chờ xác nhận|đã được mua/i.test(str(message));
+}
+
+function doApproveMany(me, body) {
+  var items = body.items;
+  if (!items || !items.length) throw new Error('Không có yêu cầu nào để duyệt.');
+  if (items.length > APPROVE_MANY_LIMIT) throw new Error('Mỗi lần chỉ duyệt tối đa ' + APPROVE_MANY_LIMIT + ' yêu cầu.');
+
+  var results = [];
+  for (var i = 0; i < items.length; i++) {
+    var act = str(items[i] && items[i].act);
+    var id = str(items[i] && items[i].id);
+    if (APPROVE_MANY_ACTIONS[act] !== 1) {
+      results.push({ act: act, id: id, ok: false, error: 'Thao tác không được hỗ trợ để duyệt gộp.' });
+      continue;
+    }
+    try {
+      var res = dispatch(act, me, { id: id, ok: true, note: '' });
+      results.push({ act: act, id: id, ok: true, data: res || { ok: true } });
+    } catch (err) {
+      var msg = str((err && err.message) || err);
+      if (approveManySkipped(msg)) {
+        results.push({ act: act, id: id, ok: true, skipped: true, message: msg });
+      } else {
+        results.push({ act: act, id: id, ok: false, error: msg });
+      }
+    }
+  }
+  return { ok: true, results: results };
 }
 
 function doReject(me, body) {

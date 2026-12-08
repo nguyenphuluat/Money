@@ -2199,6 +2199,7 @@ import * as api from './api.js';
     $('#featureBody').innerHTML = body;
     $('#featureFoot').innerHTML = foot || '<button class="btn btn--secondary" type="button" data-close>Đóng</button>';
     openDialog(d, '#featureBody input, #featureBody select, #featureBody textarea, #featureBody button, #featureFoot .btn');
+    applyQueuedState(d);
     requestAnimationFrame(function () {
       paintAssetDom();
     });
@@ -3502,6 +3503,11 @@ import * as api from './api.js';
   }
 
   function render() {
+    renderContent();
+    applyQueuedState();
+  }
+
+  function renderContent() {
     renderNav();
     var content = $('#content');
     if (!content) return;
@@ -3806,6 +3812,289 @@ import * as api from './api.js';
       done();
     }
   }
+
+  /* ===== Duyệt gộp: gom nhiều yêu cầu vào một lần gọi, server xử lý lần lượt ===== */
+  var APPROVAL_ACT_MAP = {
+    approve: 'approve',
+    'approve-child': 'approveChildRequest',
+    'complete-child': 'completeChildRequest',
+    'confirm-refund': 'confirmChildRefund',
+    'confirm-contribution': 'confirmContribution',
+    'urgent-child': 'urgentChildRequest',
+    'ack-child-urgent-yes': 'ackChildUrgent',
+    'approve-asset-trade': 'approveAssetTrade',
+    'complete-asset-trade': 'completeAssetTrade',
+    'ack-asset-urgent': 'ackAssetUrgent'
+  };
+  var APPROVAL_BATCH_MAX = 20;
+  var approvalPending = [];
+  var approvalInFlight = null;
+  var approvalBusy = {};
+  var approvalTotal = 0;
+  var approvalDone = 0;
+
+  function approvalStorageKey() {
+    return 'sochitieu.approvals.' + (state.user || 'anon');
+  }
+
+  function saveApprovalQueue() {
+    try {
+      var items = approvalPending.map(function (spec) { return { ui: spec.ui, id: spec.id }; });
+      if (!items.length) localStorage.removeItem(approvalStorageKey());
+      else localStorage.setItem(approvalStorageKey(), JSON.stringify(items));
+    } catch (err) { /* ignore */ }
+  }
+
+  function loadApprovalQueue() {
+    try {
+      var raw = localStorage.getItem(approvalStorageKey());
+      if (!raw) return [];
+      var items = JSON.parse(raw);
+      if (!Array.isArray(items)) return [];
+      return items.filter(function (it) { return it && it.ui && it.id && APPROVAL_ACT_MAP[it.ui]; });
+    } catch (err) { return []; }
+  }
+
+  function restoreApprovalQueue() {
+    if (!state.user || state.childMode) return;
+    var saved = loadApprovalQueue();
+    if (!saved.length) return;
+    var restored = 0;
+    saved.forEach(function (it) {
+      if (queueApproval(it.ui, it.id, null, null, true)) restored += 1;
+    });
+    if (!restored) return;
+    applyQueuedState();
+    toast('Đang duyệt tiếp ' + restored + ' yêu cầu còn dở');
+    drainApprovals();
+  }
+
+  function markQueuedButton(button, isQueued) {
+    if (!button) return;
+    if (isQueued) {
+      if (!button.hasAttribute('data-queued-prev')) button.setAttribute('data-queued-prev', button.disabled ? '1' : '0');
+      button.classList.add('is-queued');
+      button.setAttribute('aria-busy', 'true');
+      button.disabled = true;
+    } else if (button.hasAttribute('data-queued-prev')) {
+      button.classList.remove('is-queued');
+      button.removeAttribute('aria-busy');
+      button.disabled = button.getAttribute('data-queued-prev') === '1';
+      button.removeAttribute('data-queued-prev');
+    }
+  }
+
+  function applyQueuedState(root) {
+    var scope = root || document;
+    Array.prototype.forEach.call(scope.querySelectorAll('[data-act][data-id]'), function (button) {
+      var key = (button.getAttribute('data-act') || '') + '|' + (button.getAttribute('data-id') || '');
+      markQueuedButton(button, Object.prototype.hasOwnProperty.call(approvalBusy, key));
+    });
+  }
+
+  function ensureTaskPill() {
+    var el = document.getElementById('taskPill');
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = 'taskPill';
+    el.className = 'task-pill';
+    el.setAttribute('popover', 'manual');
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.hidden = true;
+    el.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span id="taskPillText"></span>';
+    document.body.appendChild(el);
+    return el;
+  }
+
+  function updateTaskPill() {
+    var el = ensureTaskPill();
+    var waiting = approvalPending.length + (approvalInFlight ? approvalInFlight.length : 0);
+    if (!waiting) {
+      if (el.hidePopover) { try { el.hidePopover(); } catch (e) {} }
+      el.hidden = true;
+      return;
+    }
+    var txt = document.getElementById('taskPillText');
+    var current = Math.min(approvalTotal || 1, approvalDone + 1);
+    if (txt) txt.textContent = approvalTotal > 1 ? 'Đang xử lý ' + current + '/' + approvalTotal + ' yêu cầu…' : 'Đang xử lý…';
+    el.hidden = false;
+    if (el.showPopover) {
+      try { if (!el.matches(':popover-open')) el.showPopover(); } catch (e) {}
+    }
+  }
+
+  function queueApproval(ui, id, button, opts, noDrain) {
+    var act = APPROVAL_ACT_MAP[ui];
+    if (!act || !id) return false;
+    var key = ui + '|' + id;
+    if (Object.prototype.hasOwnProperty.call(approvalBusy, key)) return false;
+    if (!approvalPending.length && !approvalInFlight) {
+      approvalTotal = 0;
+      approvalDone = 0;
+    }
+    approvalBusy[key] = true;
+    approvalTotal += 1;
+    approvalPending.push({
+      key: key,
+      ui: ui,
+      act: act,
+      id: id,
+      keepDetail: !!(opts && opts.keepDetail),
+      childId: (opts && opts.childId) || ''
+    });
+    if (button) markQueuedButton(button, true);
+    saveApprovalQueue();
+    updateTaskPill();
+    if (!noDrain) drainApprovals();
+    return true;
+  }
+
+  function approvalResultMessage(spec, result) {
+    var data = (result && result.data) || {};
+    var partner;
+    var trade;
+    switch (spec.act) {
+      case 'approve':
+        partner = otherOf(state.user);
+        return data.approved
+          ? 'Đã đồng ý · yêu cầu đủ hai người duyệt'
+          : 'Đã đồng ý · chờ ' + (partner ? nameOf(partner) : 'người còn lại') + ' duyệt';
+      case 'approveChildRequest': return 'Đã duyệt yêu cầu của con';
+      case 'completeChildRequest': return 'Đã xác nhận mua cho con';
+      case 'confirmChildRefund': return 'Đã xác nhận hoàn tiền';
+      case 'confirmContribution': return 'Đã xác nhận đóng góp';
+      case 'urgentChildRequest': return 'Đã duyệt gấp yêu cầu của con';
+      case 'ackChildUrgent': return 'Đã xác nhận duyệt gấp';
+      case 'approveAssetTrade': return 'Đã duyệt giao dịch tài sản';
+      case 'completeAssetTrade':
+        trade = findAssetTrade(spec.id);
+        return trade && trade.kind === 'sell' ? 'Đã xác nhận bán' : 'Đã xác nhận mua';
+      case 'ackAssetUrgent': return 'Đã xác nhận giao dịch gấp';
+      default: return 'Đã xử lý';
+    }
+  }
+
+  function reopenApprovalDetail(spec) {
+    if (!spec.keepDetail) return;
+    if (spec.act === 'approveAssetTrade' || spec.act === 'completeAssetTrade' || spec.act === 'ackAssetUrgent') {
+      var trade = findAssetTrade(spec.id);
+      if (trade) { openAssetDetail(trade.assetId); return; }
+    }
+    if (spec.childId) { openChildDetail(spec.childId); return; }
+    var row = (state.data.childRequests || []).filter(function (r) { return r.id === spec.id; })[0];
+    if (row) openChildDetail(row.childId);
+  }
+
+  function finishApproval(spec, result, single) {
+    if (!result || result.ok === false) return;
+    if (result.skipped) {
+      if (single) toast('Yêu cầu này đã được xử lý trước đó');
+      return;
+    }
+    if (!single) return;
+    if (spec.act === 'approve') {
+      var e = findExpense(spec.id);
+      var data = result.data || {};
+      if (e) {
+        e.agreed[state.user] = true;
+        if (data.approved) {
+          e.status = 'approved';
+          e.approvedAt = data.approvedAt || new Date().toISOString();
+        }
+      }
+      toast(approvalResultMessage(spec, result));
+      afterMutation();
+      return;
+    }
+    toast(approvalResultMessage(spec, result));
+    reopenApprovalDetail(spec);
+  }
+
+  async function drainApprovals() {
+    if (approvalInFlight) return;
+    if (!approvalPending.length) {
+      if (approvalTotal) {
+        approvalTotal = 0;
+        approvalDone = 0;
+      }
+      document.body.classList.remove('is-queueing');
+      updateTaskPill();
+      return;
+    }
+
+    var chunk = approvalPending.splice(0, APPROVAL_BATCH_MAX);
+    approvalInFlight = chunk;
+    saveApprovalQueue();
+    updateTaskPill();
+    document.body.classList.add('is-queueing');
+
+    var payload = chunk.map(function (spec) { return { act: spec.act, id: spec.id }; });
+    var results = [];
+    var batchError = null;
+    try {
+      var res = await api.approveMany(payload);
+      results = (res && res.results) || [];
+    } catch (err) {
+      batchError = err;
+    }
+    if (!batchError) {
+      try { await refreshData(true); } catch (err) { /* refreshData tự báo lỗi */ }
+    }
+
+    var single = chunk.length === 1;
+    var okCount = 0;
+    var skipCount = 0;
+    var failures = [];
+    chunk.forEach(function (spec) {
+      var result = null;
+      for (var i = 0; i < results.length; i++) {
+        if (results[i] && results[i].act === spec.act && String(results[i].id) === String(spec.id)) {
+          result = results[i];
+          break;
+        }
+      }
+      if (!result) {
+        result = { ok: false, error: (batchError && batchError.message) || 'Không nhận được phản hồi từ Google.' };
+      }
+      if (result.ok) {
+        if (result.skipped) skipCount += 1;
+        else okCount += 1;
+      } else {
+        failures.push(result);
+      }
+      try { finishApproval(spec, result, single); } catch (err) { console.error(err); }
+      delete approvalBusy[spec.key];
+    });
+    approvalInFlight = null;
+    approvalDone += chunk.length;
+    saveApprovalQueue();
+    updateTaskPill();
+    try { render(); } catch (err) { /* ignore */ }
+
+    if (single) {
+      if (batchError) fail(batchError);
+      else if (failures.length) toast(failures[0].error || 'Không duyệt được yêu cầu này.', true);
+    } else if (batchError) {
+      toast((batchError && batchError.message) || 'Không gửi được cả lô. Bấm lại để thử lại.', true);
+    } else if (failures.length && !okCount && !skipCount) {
+      toast(failures[0].error || 'Không duyệt được yêu cầu nào.', true);
+    } else {
+      var parts = [];
+      if (okCount) parts.push('Đã xử lý ' + okCount + ' yêu cầu');
+      if (skipCount) parts.push(skipCount + ' đã xử lý trước đó');
+      if (failures.length) parts.push(failures.length + ' lỗi');
+      toast(parts.join(' · ') || 'Đã xử lý', failures.length > 0);
+    }
+
+    drainApprovals();
+  }
+
+  window.addEventListener('beforeunload', function (ev) {
+    if (!approvalPending.length && !approvalInFlight) return;
+    ev.preventDefault();
+    ev.returnValue = '';
+  });
 
   function timelineHtml(e) {
     var items = [];
@@ -4462,28 +4751,9 @@ import * as api from './api.js';
   }
 
   function approve(id, button) {
-    if (state.busy) return;
     var e = findExpense(id);
     if (!e || e.status !== 'pending') return;
-    var me = state.user;
-    var partner = otherOf(me);
-
-    runBusy(button, 'Đang xử lý…', async function () {
-      try {
-        var res = await api.approve(id);
-        e.agreed[me] = true;
-        if (res.approved) {
-          e.status = 'approved';
-          e.approvedAt = res.approvedAt || new Date().toISOString();
-        }
-        toast(res.approved
-          ? 'Đã đồng ý · yêu cầu đủ hai người duyệt'
-          : 'Đã đồng ý · chờ ' + (partner ? nameOf(partner) : 'người còn lại') + ' duyệt');
-        afterMutation();
-      } catch (err) {
-        fail(err);
-      }
-    });
+    queueApproval('approve', id, button);
   }
 
   function askReject(id) {
@@ -5107,6 +5377,7 @@ import * as api from './api.js';
       applyData(data);
       render();
       startVersionWatch();
+      restoreApprovalQueue();
     } catch (err) {
       if (err && err.code === 'auth') {
         stopSession();
@@ -7053,28 +7324,10 @@ import * as api from './api.js';
           });
           break;
         case 'approve-asset-trade':
-          var tradeToApprove = findAssetTrade(id);
-          var keepAssetDetail = state.featureType === 'asset-detail';
-          runBusy(trigger, 'Đang duyệt…', async function () {
-            try {
-              await api.approveAssetTrade(id);
-              await refreshData(true);
-              if (keepAssetDetail && tradeToApprove) openAssetDetail(tradeToApprove.assetId);
-              toast('Đã duyệt giao dịch tài sản');
-            } catch (err) { fail(err); }
-          });
+          queueApproval('approve-asset-trade', id, trigger, { keepDetail: state.featureType === 'asset-detail' });
           break;
         case 'complete-asset-trade':
-          var tradeToComplete = findAssetTrade(id);
-          var keepAssetDetail2 = state.featureType === 'asset-detail';
-          runBusy(trigger, 'Đang xác nhận…', async function () {
-            try {
-              await api.completeAssetTrade(id);
-              await refreshData(true);
-              if (keepAssetDetail2 && tradeToComplete) openAssetDetail(tradeToComplete.assetId);
-              toast(tradeToComplete && tradeToComplete.kind === 'sell' ? 'Đã xác nhận bán' : 'Đã xác nhận mua');
-            } catch (err) { fail(err); }
-          });
+          queueApproval('complete-asset-trade', id, trigger, { keepDetail: state.featureType === 'asset-detail' });
           break;
         case 'cancel-asset-trade':
           var tradeToCancel = findAssetTrade(id);
@@ -7099,28 +7352,10 @@ import * as api from './api.js';
           });
           break;
         case 'urgent-child':
-          var urgentChildRow = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
-          var keepUrgentChild = state.featureType === 'child-detail';
-          runBusy(trigger, 'Đang duyệt gấp…', async function () {
-            try {
-              await api.urgentChildRequest(id);
-              await refreshData(true);
-              if (keepUrgentChild && urgentChildRow) openChildDetail(urgentChildRow.childId);
-              toast('Đã duyệt gấp yêu cầu của con');
-            } catch (err) { fail(err); }
-          });
+          queueApproval('urgent-child', id, trigger, { keepDetail: state.featureType === 'child-detail' });
           break;
         case 'ack-child-urgent-yes':
-          var ackYesRow = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
-          var keepAckYes = state.featureType === 'child-detail';
-          runBusy(trigger, 'Đang xác nhận…', async function () {
-            try {
-              await api.ackChildUrgent(id, true);
-              await refreshData(true);
-              if (keepAckYes && ackYesRow) openChildDetail(ackYesRow.childId);
-              toast('Đã xác nhận duyệt gấp');
-            } catch (err) { fail(err); }
-          });
+          queueApproval('ack-child-urgent-yes', id, trigger, { keepDetail: state.featureType === 'child-detail' });
           break;
         case 'ack-child-urgent-no':
           var ackNoRow = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
@@ -7158,28 +7393,10 @@ import * as api from './api.js';
         case 'open-contribution': openContributionForm(); break;
         case 'save-contribution': saveContributionFromForm(trigger); break;
         case 'approve-child':
-          var childReqApprove = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
-          var keepChildDetail = state.featureType === 'child-detail';
-          runBusy(trigger, 'Đang duyệt…', async function () {
-            try {
-              await api.approveChildRequest(id);
-              await refreshData(true);
-              if (keepChildDetail && childReqApprove) openChildDetail(childReqApprove.childId);
-              toast('Đã duyệt yêu cầu của con');
-            } catch (err) { fail(err); }
-          });
+          queueApproval('approve-child', id, trigger, { keepDetail: state.featureType === 'child-detail' });
           break;
         case 'complete-child':
-          var childReqBuy = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
-          var keepChildDetail2 = state.featureType === 'child-detail';
-          runBusy(trigger, 'Đang xác nhận…', async function () {
-            try {
-              await api.completeChildRequest(id);
-              await refreshData(true);
-              if (keepChildDetail2 && childReqBuy) openChildDetail(childReqBuy.childId);
-              toast('Đã xác nhận mua cho con');
-            } catch (err) { fail(err); }
-          });
+          queueApproval('complete-child', id, trigger, { keepDetail: state.featureType === 'child-detail' });
           break;
         case 'reject-child':
           var childReqReject = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
@@ -7215,27 +7432,12 @@ import * as api from './api.js';
           });
           break;
         case 'confirm-refund':
-          var childReqRefund2 = state.data.childRequests.filter(function (r) { return r.id === id; })[0];
-          var keepChildDetail5 = state.featureType === 'child-detail';
-          runBusy(trigger, 'Đang xác nhận…', async function () {
-            try {
-              await api.confirmChildRefund(id);
-              await refreshData(true);
-              if (keepChildDetail5 && childReqRefund2) openChildDetail(childReqRefund2.childId);
-              toast('Đã xác nhận hoàn tiền');
-            } catch (err) { fail(err); }
-          });
+          queueApproval('confirm-refund', id, trigger, { keepDetail: state.featureType === 'child-detail' });
           break;
         case 'confirm-contribution':
-          var keepChildDetail6 = state.featureType === 'child-detail';
-          var contributionChildId = state.featureChildId;
-          runBusy(trigger, 'Đang xác nhận…', async function () {
-            try {
-              await api.confirmContribution(id);
-              await refreshData(true);
-              if (keepChildDetail6 && contributionChildId) openChildDetail(contributionChildId);
-              toast('Đã xác nhận đóng góp');
-            } catch (err) { fail(err); }
+          queueApproval('confirm-contribution', id, trigger, {
+            keepDetail: state.featureType === 'child-detail',
+            childId: state.featureChildId
           });
           break;
         case 'refresh-market':

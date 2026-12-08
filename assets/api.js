@@ -125,6 +125,11 @@ export function approve(id) {
   return post('approve', { id: id });
 }
 
+/* Duyệt nhiều yêu cầu trong một lần gọi (server xử lý lần lượt). */
+export function approveMany(items) {
+  return post('approveMany', { items: items || [] });
+}
+
 export function reject(id, reason) {
   return post('reject', { id: id, reason: reason || '' });
 }

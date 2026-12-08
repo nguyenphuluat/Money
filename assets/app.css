@@ -235,6 +235,30 @@ body.is-busy { cursor: progress; }
   animation: btn-spin .8s linear infinite;
 }
 @keyframes btn-spin { to { transform: rotate(360deg); } }
+
+/* ===== Hàng đợi thao tác duyệt ===== */
+.btn.is-queued { cursor: progress; opacity: .72; }
+.btn.is-queued::before {
+  content: ''; width: 13px; height: 13px; flex: none;
+  border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: var(--r-round);
+  animation: btn-spin .8s linear infinite;
+}
+.task-pill {
+  position: fixed; top: max(14px, env(safe-area-inset-top)); right: auto; bottom: auto; left: 50%;
+  transform: translateX(-50%);
+  margin: 0; width: max-content; max-width: calc(100vw - 24px);
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 9px 15px; border: 0; border-radius: var(--r-pill);
+  background: var(--ink); color: #fff;
+  font: inherit; font-size: var(--text-caption); font-weight: 600;
+  box-shadow: var(--shadow-2); overflow: visible; z-index: 130;
+}
+.task-pill[hidden] { display: none; }
+.task-pill .btn-spinner { width: 14px; height: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  .btn.is-queued::before { animation: none; border-right-color: currentColor; opacity: .65; }
+}
 .btn-icon:disabled, .seg-btn:disabled, .menu-row:disabled,
 .view-option:disabled, .req-open:disabled { opacity: .45; cursor: not-allowed; }
 
