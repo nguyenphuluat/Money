@@ -1184,6 +1184,56 @@ async function searchSection() {
 // ============================================================
 // LIST / ĐỒNG BỘ — phân trang, notModified, delta, legacy
 // ============================================================
+// ============================================================
+// READ CACHE — phản hồi đọc được memo hoá theo (version, token, tham số)
+// ============================================================
+async function cacheSection() {
+  section('READ CACHE — memo hoá phản hồi đọc');
+
+  // 1) summary: gọi lần 2 không được chạy lại SQL nào.
+  const warm = await api({ action: 'summary', token: tokenL, month: '2025-02' });
+  t('summary tháng cũ trả ok', warm.json.ok === true, warm.json.error || '');
+  await rawAdminGet('/__stats?reset=1', KEY);
+  const hit1 = await api({ action: 'summary', token: tokenL, month: '2025-02' });
+  const stHit = await rawAdminGet('/__stats', KEY);
+  t('summary lần 2 giống hệt lần 1', JSON.stringify(hit1.json) === JSON.stringify(warm.json));
+  eq('summary lần 2 chạy 0 truy vấn SQL', stHit.json.stats.sqlQueries, 0);
+  t('summary lần 2 được đếm là cache hit', stHit.json.stats.cacheHits >= 1, 'cacheHits=' + stHit.json.stats.cacheHits);
+
+  // 2) pageList: cùng một trang gọi lại -> 0 SQL, hit +1.
+  const pg1 = await api({ action: 'pageList', token: tokenL, tab: 'incomes', after: 0 });
+  t('pageList nạp được trang', pg1.json.ok === true, pg1.json.error || '');
+  const stPgBefore = await rawAdminGet('/__stats', KEY);
+  const pg2 = await api({ action: 'pageList', token: tokenL, tab: 'incomes', after: 0 });
+  const stPgAfter = await rawAdminGet('/__stats', KEY);
+  t('pageList lần 2 giống hệt', JSON.stringify(pg1.json) === JSON.stringify(pg2.json));
+  eq('pageList lần 2 chạy 0 truy vấn SQL', stPgAfter.json.stats.sqlQueries, stPgBefore.json.stats.sqlQueries);
+  eq('pageList lần 2 hit cache +1', stPgAfter.json.stats.cacheHits, stPgBefore.json.stats.cacheHits + 1);
+
+  // 3) queryList: bộ lọc y hệt -> 0 SQL, hit +1.
+  const q1 = await api({ action: 'queryList', token: tokenL, tab: 'expenses', filters: { statusTab: 'purchased' } });
+  const stQBefore = await rawAdminGet('/__stats', KEY);
+  const q2 = await api({ action: 'queryList', token: tokenL, tab: 'expenses', filters: { statusTab: 'purchased' } });
+  const stQAfter = await rawAdminGet('/__stats', KEY);
+  t('queryList lần 2 giống hệt', JSON.stringify(q1.json) === JSON.stringify(q2.json));
+  eq('queryList lần 2 chạy 0 truy vấn SQL', stQAfter.json.stats.sqlQueries, stQBefore.json.stats.sqlQueries);
+  eq('queryList lần 2 hit cache +1', stQAfter.json.stats.cacheHits, stQBefore.json.stats.cacheHits + 1);
+
+  // 4) Ghi dữ liệu -> version đổi -> cache cũ mất hiệu lực, số liệu phải mới.
+  const before = await api({ action: 'summary', token: tokenL, month: CM });
+  const pending0 = before.json.balance && before.json.balance.pending;
+  const addC = await call({ action: 'addExpense', token: tokenL, id: 'x-cache-1', title: 'Kiểm tra cache', amount: 12345, category: 'food', reason: 'cache invalidation', requester: 'luat' });
+  t('thêm khoản để thử cache', addC.ok === true, addC.error || '');
+  const afterAdd = await api({ action: 'summary', token: tokenL, month: CM });
+  t('summary đổi version sau khi ghi', afterAdd.json.v !== before.json.v, before.json.v + ' -> ' + afterAdd.json.v);
+  eq('summary thấy khoản chờ duyệt mới', afterAdd.json.balance && afterAdd.json.balance.pending, pending0 + 12345);
+  const delC = await call({ action: 'deleteExpense', token: tokenL, id: 'x-cache-1' });
+  t('xoá khoản thử cache', delC.ok === true, delC.error || '');
+  const afterDel = await api({ action: 'summary', token: tokenL, month: CM });
+  eq('summary trở lại sau khi xoá', afterDel.json.balance && afterDel.json.balance.pending, pending0);
+  t('version tiếp tục tăng sau khi xoá', afterDel.json.v !== afterAdd.json.v);
+}
+
 async function listSyncSection() {
   section('LIST + ĐỒNG BỘ DELTA');
   const full = await api({ action: 'list', token: tokenL, cursors: {} });
@@ -1465,6 +1515,7 @@ async function main() {
   await budgetSection();
   await queryListSection();
   await searchSection();
+  await cacheSection();
   await listSyncSection();
   await dateSection();
   await adminSection();

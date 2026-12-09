@@ -2110,6 +2110,10 @@ var NF_BOOL = {
   childRequests: ['urgent', 'overLimit'],
   creditCards: ['active']
 };
+// Trường lồng nhau kiểu cũ. Trong Durable Object các trường này KHÔNG nằm
+// trong bảng chính: family.js tách thành bảng con (asset_price_history,
+// child_request_allocations/deductions) hoặc bảng approvals. Khai báo này chỉ
+// còn dùng cho đường Apps Script legacy và để suy ra COLUMN_TYPES.
 var NF_JSON = {
   assets: ['priceHistory'],
   assetTrades: ['agreed'],

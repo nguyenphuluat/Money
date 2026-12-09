@@ -56,7 +56,9 @@ const INDEXES = {
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)',
   'CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, v TEXT, exp INTEGER NOT NULL DEFAULT 0)',
-  'CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)'
+  'CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)',
+  // Revs của từng tab là dữ liệu có thể truy vấn -> bảng SQL, không lưu JSON.
+  'CREATE TABLE IF NOT EXISTS tab_revs (tab TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 0)'
 ];
 
 // Mỗi khoá trong payload list phụ thuộc vào những tab nào.
@@ -158,6 +160,7 @@ export class FamilyDB {
     this._sideEffects = [];
     this._replaying = false;
     this._listCache = new Map();
+    this._textCache = new Map();
     const self = this;
 
     this.backend = createBackend({
@@ -199,6 +202,7 @@ export class FamilyDB {
     });
 
     this.createTables();
+    this.migrateRevs();
 
     // Tự trả lời ping/pong ngay cả khi DO đang hibernation (không tốn lượt đánh thức).
     try {
@@ -766,8 +770,12 @@ export class FamilyDB {
     if (this._dirtyTabs.has('members')) this._memberNames = null;
     if (!this._dirtyTabs.size) return false;
     const revs = Object.assign({}, this.revs());
-    for (const name of this._dirtyTabs) revs[name] = Number(revs[name] || 0) + 1;
-    this.setProp('TAB_REVS', JSON.stringify(revs));
+    const stmt = 'INSERT INTO tab_revs (tab, rev) VALUES (?, ?) ON CONFLICT(tab) DO UPDATE SET rev = excluded.rev';
+    for (const name of this._dirtyTabs) {
+      revs[name] = Number(revs[name] || 0) + 1;
+      this.sql.exec(stmt, name, revs[name]);
+      this._stats.rowsWritten += 1;
+    }
     this._revs = revs;
     this._dirtyTabs.clear();
     return true;
@@ -830,16 +838,32 @@ export class FamilyDB {
 
   revs() {
     if (this._revs) return this._revs;
-    let parsed = {};
-    try { parsed = JSON.parse(this.getProp('TAB_REVS') || '{}') || {}; } catch (err) { parsed = {}; }
-    // Bỏ khoá không phải tab thật (dữ liệu rác từ bản import cũ).
     const clean = {};
-    for (const name of this.tabOrder()) {
-      if (parsed[name] !== undefined) clean[name] = Number(parsed[name]) || 0;
+    for (const name of this.tabOrder()) clean[name] = 0;
+    const rows = this.sql.exec('SELECT tab, rev FROM tab_revs').toArray();
+    this._stats.sqlQueries += 1;
+    this._stats.rowsRead += rows.length;
+    for (const row of rows) {
+      if (Object.prototype.hasOwnProperty.call(clean, row.tab)) clean[row.tab] = Number(row.rev) || 0;
     }
-    parsed = clean;
-    this._revs = parsed;
-    return parsed;
+    this._revs = clean;
+    return clean;
+  }
+
+  // Chuyển revs cũ (JSON trong kv) sang bảng tab_revs; chạy một lần.
+  migrateRevs() {
+    try {
+      const n = Number((this.sql.exec('SELECT COUNT(*) AS n FROM tab_revs').toArray()[0] || {}).n) || 0;
+      if (n > 0) return;
+      let legacy = {};
+      try { legacy = JSON.parse(this.getProp('TAB_REVS') || '{}') || {}; } catch (err) { legacy = {}; }
+      const stmt = 'INSERT INTO tab_revs (tab, rev) VALUES (?, ?) ON CONFLICT(tab) DO UPDATE SET rev = excluded.rev';
+      for (const name of this.tabOrder()) this.sql.exec(stmt, name, Number(legacy[name]) || 0);
+      this.sql.exec("DELETE FROM kv WHERE k = 'TAB_REVS'");
+      this._props.delete('TAB_REVS');
+    } catch (err) {
+      console.log('[migrateRevs] ' + String(err && err.message || err));
+    }
   }
 
   tabOrder() {
@@ -1016,6 +1040,37 @@ export class FamilyDB {
     this._stats.responses += 1;
     this._stats.charsOut += text.length;
     return new Response(text, { status: status || 200, headers: jsonHeaders({ vary: 'accept-encoding' }) });
+  }
+
+  // ---- Cache chuỗi JSON của các action chỉ đọc ----
+  // Khoá gồm version + token + tham số. Dữ liệu đổi -> version đổi -> bản cũ
+  // tự hết hiệu lực (không cần xoá tay), nên không sợ trả dữ liệu cũ.
+  readCacheKey(action, body, version) {
+    if (action !== 'summary' && action !== 'pageList' && action !== 'queryList') return '';
+    if (!body || !body.token) return '';
+    const rest = action === 'summary'
+      ? [String(body.month || '')]
+      : [String(body.tab || ''), body.after === undefined ? null : body.after,
+         body.offset === undefined ? null : body.offset, body.todo ? 1 : 0, body.filters || null];
+    return 'r|' + action + '|' + String(version) + '|' + String(body.token) + '|' + JSON.stringify(rest);
+  }
+
+  rememberReadText(key, text, version) {
+    if (!key || typeof text !== 'string' || text.length > 131072) return;
+    this._textCache.delete(key);
+    this._textCache.set(key, text);
+    while (this._textCache.size > 24) {
+      const oldest = this._textCache.keys().next().value;
+      this._textCache.delete(oldest);
+    }
+    // Bản của version cũ không bao giờ được dùng lại (khoá có version), nhưng
+    // giữ chúng chỉ tốn RAM; dọn khi version đã biết.
+    if (version !== undefined && version !== null) {
+      const stamp = '|' + String(version) + '|';
+      for (const k of this._textCache.keys()) {
+        if (k.indexOf(stamp) === -1) this._textCache.delete(k);
+      }
+    }
   }
 
   // Cache chuỗi JSON của payload list đầy đủ theo (người dùng, version, revs).
@@ -1717,6 +1772,7 @@ export class FamilyDB {
     // đếm số lần sai để khoá tạm, thư đã xếp hàng vẫn phải gửi).
     let result = null;
     let sideEffects = [];
+    let cacheKey = '';
     this._dirtyTabs = new Set();
     this._sideEffects = [];
     try {
@@ -1724,6 +1780,15 @@ export class FamilyDB {
         sideEffects = this._sideEffects;
         if (needsFresh) this.maintainInTxn();
         const version = this.backend.getVersion();
+        cacheKey = this.readCacheKey(action, body, version);
+        if (cacheKey) {
+          const hit = this._textCache.get(cacheKey);
+          if (hit !== undefined) {
+            this._stats.cacheHits += 1;
+            result = { __cachedText: hit, v: version };
+            return;
+          }
+        }
         if (isList && body.revs && (!body.app || body.app === APP_REV) &&
             this.revsEqual(this.decodeRevs(body.revs), this.revs())) {
           result = { __shortcutVersion: version };
@@ -1751,6 +1816,10 @@ export class FamilyDB {
     this._sideEffects = [];
     this._dirtyTabs = new Set();
 
+    if (result && result.__cachedText !== undefined) {
+      return this.sendText(result.__cachedText, request);
+    }
+
     if (result && result.__shortcutVersion !== undefined) {
       return this.send({
         ok: true, v: result.__shortcutVersion, notModified: true,
@@ -1770,6 +1839,16 @@ export class FamilyDB {
     if (result && result.ok !== false) {
       if (action === 'loadChild' || result.childMode) this.stripEmpty(result);
       else if (result.me) this.stripEmpty(result.me);
+    }
+
+    // Action chỉ đọc: giữ nguyên chuỗi JSON để lần gọi y hệt sau đó (cùng
+    // version, cùng người dùng, cùng tham số) không phải dựng lại gì cả.
+    if (result && result.ok !== false && cacheKey) {
+      // Không phát version ở đây: đọc không làm đổi dữ liệu, các máy khác
+      // không cần đánh thức. Chỉ ghi mới phát (ở nhánh dưới).
+      const text = JSON.stringify(result);
+      this.rememberReadText(cacheKey, text, result.v);
+      return this.sendText(text, request);
     }
 
     let listText = null;
