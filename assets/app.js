@@ -2245,6 +2245,45 @@ import * as api from './api.js';
     return html;
   }
 
+  function assetFilteredList() {
+    var q = normText(state.assetSearch || '');
+    return (state.data.assets || []).filter(function (a) {
+      var typeOk = state.assetFilter === 'all' || a.type === state.assetFilter;
+      var ownerOk = state.assetOwnerFilter === 'all' || (a.owner || 'Cả hai') === state.assetOwnerFilter;
+      var searchOk = !q || normText([a.name, a.symbol, a.owner, a.place, a.note].join(' ')).indexOf(q) !== -1;
+      return typeOk && ownerOk && searchOk;
+    });
+  }
+
+  function assetListHtml(list) {
+    if (list.length) return '<div class="asset-list">' + list.map(assetCardHtml).join('') + '</div>';
+    return emptyState({
+      icon: 'assets',
+      title: state.data.assets.length ? 'Không có tài sản phù hợp' : 'Chưa có tài sản nào',
+      text: state.data.assets.length
+        ? 'Thử đổi loại tài sản, người đứng tên hoặc từ khoá tìm kiếm.'
+        : 'Thêm vàng, khoản tiết kiệm hoặc tài sản đầu tiên để bắt đầu theo dõi.'
+    });
+  }
+
+  // Đổi bộ lọc tài sản chỉ vẽ lại danh sách thay vì dựng lại cả trang:
+  // ít DOM hơn, giữ nguyên ô tìm kiếm đang gõ, và bấm là thấy ngay.
+  function renderAssetListLocal() {
+    var wrap = document.getElementById('assetListWrap');
+    if (!wrap || state.view !== 'assets') { render(); return; }
+    var keepY = (Date.now() < scrollKeepUntil && scrollKeepView === state.view) ? currentScrollY() : null;
+    var list = assetFilteredList();
+    wrap.innerHTML = assetListHtml(list);
+    applyQueuedState(wrap);
+    var count = document.getElementById('assetListCount');
+    if (count) count.textContent = list.length + ' mục';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-act="asset-filter"]'), function (b) {
+      var on = (b.getAttribute('data-filter') || 'all') === state.assetFilter;
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    if (keepY !== null) restoreScrollPosition(keepY);
+  }
+
   function renderAssets() {
     var m = assetMetrics();
     var filters = [{ id: 'all', label: 'Tất cả' }].concat(Object.keys(ASSET_TYPES).map(function (id) {
@@ -2259,13 +2298,7 @@ import * as api from './api.js';
       var ow = a.owner || 'Cả hai';
       if (ownerNames.indexOf(ow) === -1) ownerNames.push(ow);
     });
-    var list = state.data.assets.filter(function (a) {
-      var typeOk = state.assetFilter === 'all' || a.type === state.assetFilter;
-      var ownerOk = state.assetOwnerFilter === 'all' || (a.owner || 'Cả hai') === state.assetOwnerFilter;
-      var q = normText(state.assetSearch || '');
-      var searchOk = !q || normText([a.name, a.symbol, a.owner, a.place, a.note].join(' ')).indexOf(q) !== -1;
-      return typeOk && ownerOk && searchOk;
-    });
+    var list = assetFilteredList();
     var html = pageHead('Tài sản & đầu tư', m.count + ' tài sản đang giữ · cập nhật giá gần nhất ' + fmtDate(assetLastUpdated()),
       '<button class="btn btn--secondary" type="button" data-act="open-asset-price-picker">' + icon('refresh', 17) + 'Cập nhật giá</button>' +
       '<button class="btn btn--primary" type="button" data-act="open-asset">' + icon('plus', 18) + 'Thêm tài sản</button>');
@@ -2300,7 +2333,7 @@ import * as api from './api.js';
     html += assetPendingTradesHtml();
 
     html += '<div class="section"><div class="section-head"><h2 class="section-title">Danh mục tài sản</h2>' +
-      '<span class="section-note">' + list.length + ' mục</span></div>' +
+      '<span class="section-note" id="assetListCount">' + list.length + ' mục</span></div>' +
       '<div class="search-field asset-search"><span class="search-icon" aria-hidden="true">' + icon('search', 18) + '</span>' +
       '<input class="input search-input" id="assetSearchInput" type="search" value="' + esc(state.assetSearch || '') + '" placeholder="Tìm tên, mã, người đứng tên…" autocomplete="off" aria-label="Tìm tài sản"></div>' +
       '<div class="field asset-owner-filter"><span>Người đứng tên</span><select class="input" id="assetOwnerFilter" aria-label="Lọc tài sản theo người đứng tên">' +
@@ -2312,9 +2345,7 @@ import * as api from './api.js';
       filters.map(function (f) {
         return '<button class="chip" type="button" data-act="asset-filter" data-filter="' + f.id + '" aria-pressed="' + (state.assetFilter === f.id ? 'true' : 'false') + '">' + f.label + '</button>';
       }).join('') + '</div>' +
-      (list.length
-        ? '<div class="asset-list">' + list.map(assetCardHtml).join('') + '</div>'
-        : emptyState({ icon: 'assets', title: state.data.assets.length ? 'Không có tài sản phù hợp' : 'Chưa có tài sản nào', text: state.data.assets.length ? 'Thử đổi loại tài sản, người đứng tên hoặc từ khoá tìm kiếm.' : 'Thêm vàng, khoản tiết kiệm hoặc tài sản đầu tiên để bắt đầu theo dõi.' })) +
+      '<div id="assetListWrap">' + assetListHtml(list) + '</div>' +
       '</div>';
 
     html += assetSplitHtml();
@@ -3532,19 +3563,27 @@ import * as api from './api.js';
     if (!scroller) return;
     var content = $('#content');
     var spacer = content ? content.querySelector('.scroll-keep-spacer') : null;
-    // Thêm đệm cho đủ chỗ cuộn tới y. Đo lại vài lần vì thanh cuộn xuất hiện
-    // làm đổi bề rộng/chiều cao trang (một lần đo có thể còn thiếu vài px).
-    for (var i = 0; i < 4; i++) {
-      var max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      if (max >= y || !content) break;
+    // Đệm ẩn vừa đủ để trình duyệt giữ được vị trí y sau khi nội dung co lại.
+    // Đo lại tối đa 3 lần: thêm đệm có thể làm hiện thanh cuộn, đổi bề rộng
+    // và khiến chiều cao nội dung xê vài px. Đệm cũng được thu lại (hoặc bỏ)
+    // khi danh sách dài trở lại, tránh để lại khoảng trống thừa cuối trang.
+    for (var i = 0; i < 3 && content; i++) {
+      var spacerH = spacer ? (parseFloat(spacer.style.height) || 0) : 0;
+      var base = scroller.scrollHeight - spacerH;
+      var need = Math.ceil(y + scroller.clientHeight - base) + 1;
+      if (need <= 0) {
+        if (spacer && spacer.parentNode) spacer.parentNode.removeChild(spacer);
+        spacer = null;
+        break;
+      }
+      if (Math.abs(need - spacerH) < 2) break;
       if (!spacer) {
         spacer = document.createElement('div');
         spacer.className = 'scroll-keep-spacer';
         spacer.setAttribute('aria-hidden', 'true');
         content.appendChild(spacer);
       }
-      var current = parseFloat(spacer.style.height) || 0;
-      spacer.style.height = Math.ceil(current + (y - max) + 1) + 'px';
+      spacer.style.height = need + 'px';
     }
     var limit = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     window.scrollTo(0, Math.min(y, limit));
@@ -7139,6 +7178,9 @@ import * as api from './api.js';
         if (state.searchTimer) clearTimeout(state.searchTimer);
         state.searchTimer = setTimeout(function () {
           keepScrollThroughRender();
+          // Tìm tài sản chỉ vẽ lại danh sách: ô nhập không bị dựng lại nên
+          // không mất focus, không nháy bàn phím, không phải đặt lại con trỏ.
+          if (isAssetSearch) { renderAssetListLocal(); return; }
           render();
           var input = $('#' + targetId);
           if (input) {
@@ -7184,7 +7226,7 @@ import * as api from './api.js';
       if (ev.target && ev.target.id === 'assetOwnerFilter') {
         state.assetOwnerFilter = ev.target.value || 'all';
         keepScrollThroughRender();
-        render();
+        renderAssetListLocal();
       }
       if (ev.target && ev.target.id === 'fAllowExpiry') {
         var wrap = document.getElementById('fAllowCustomWrap');
@@ -7225,11 +7267,16 @@ import * as api from './api.js';
     var dateTouchTarget = null;
     var touchStartX = 0;
     var touchStartY = 0;
+    var touchStartScroll = 0;
     var touchMoved = false;
     var tapGuardUntil = 0;
     document.addEventListener('touchstart', function (ev) {
       var touch = ev.touches && ev.touches[0];
-      if (touch) { touchStartX = touch.clientX; touchStartY = touch.clientY; touchMoved = false; }
+      if (touch) {
+        touchStartX = touch.clientX; touchStartY = touch.clientY;
+        touchStartScroll = currentScrollY();
+        touchMoved = false;
+      }
       if (state.busy) return;
       var date = dateTarget(ev);
       if (date) { dateTouchTarget = date; return; }
@@ -7240,7 +7287,7 @@ import * as api from './api.js';
     document.addEventListener('touchmove', function (ev) {
       var touch = ev.touches && ev.touches[0];
       if (!touch) return;
-      if (Math.abs(touch.clientX - touchStartX) > 10 || Math.abs(touch.clientY - touchStartY) > 10) {
+      if (Math.abs(touch.clientX - touchStartX) > 14 || Math.abs(touch.clientY - touchStartY) > 14) {
         touchMoved = true;
         pickerTouchTarget = null;
         dateTouchTarget = null;
@@ -7248,7 +7295,9 @@ import * as api from './api.js';
     }, { capture: true, passive: true });
     document.addEventListener('touchend', function (ev) {
       if (touchMoved) {
-        tapGuardUntil = Date.now() + 400;
+        // Chỉ chặn cú bấm khi trang thật sự đã cuộn. Vuốt nhẹ trên thanh chip
+        // (hoặc ngón tay xê vài px) không được nuốt mất cú bấm của người dùng.
+        if (Math.abs(currentScrollY() - touchStartScroll) > 4) tapGuardUntil = Date.now() + 400;
         dateTouchTarget = null;
         pickerTouchTarget = null;
         return;
@@ -7278,8 +7327,14 @@ import * as api from './api.js';
     }, true);
     document.addEventListener('click', function (ev) {
       if (Date.now() < tapGuardUntil) {
-        ev.preventDefault();
-        ev.stopPropagation();
+        // Chuyển tab, đổi bộ lọc hay mở bảng lọc vẫn phải ăn ngay cả khi
+        // vừa cuộn xong — đây là các thao tác chỉ đọc, không sợ bấm nhầm.
+        var t = ev.target;
+        var allow = t && t.closest ? t.closest('[data-act="nav"],[data-act="asset-filter"],[data-act="filter"],[data-act="open-filter"],[data-act="clear-search"],[data-act="clear-filter"]') : null;
+        if (!allow) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
       }
     }, true);
     document.addEventListener('mousedown', function (ev) {
@@ -7569,7 +7624,7 @@ import * as api from './api.js';
         case 'asset-filter':
           state.assetFilter = trigger.getAttribute('data-filter') || 'all';
           keepScrollThroughRender();
-          render();
+          renderAssetListLocal();
           break;
         case 'asset-price':
           state.featureId = id;
