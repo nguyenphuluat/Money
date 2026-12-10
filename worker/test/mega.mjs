@@ -885,6 +885,43 @@ async function assetSection() {
   const updGhostTrade = await call({ action: 'updateAssetTrade', token: tokenL, id: 'trade-ghost', quantity: 1, price: 1000 });
   t('sửa giao dịch không tồn tại -> bị chặn', updGhostTrade.ok !== true);
 
+  // Hồi quy: huỷ/từ chối lệnh mua đầu tiên không được sót vỏ tài sản pending rỗng
+  const fundZeroQty = await call({ action: 'saveAsset', token: tokenL, name: 'Quỹ chung số lượng 0', type: 'gold', unit: 'chỉ', quantity: 0, price: 1000000, date: D(6), person: 'luat', source: 'fund' });
+  t('mua tài sản mới bằng quỹ chung với số lượng 0 -> bị chặn (không tạo vỏ pending)', fundZeroQty.ok !== true, fundZeroQty.error || '');
+  const orphanCancelAsset = await call({ action: 'saveAsset', token: tokenL, name: 'Tài sản huỷ bỏ', type: 'gold', unit: 'chỉ', quantity: 1, price: 1000000, fee: 0, date: D(6), person: 'luat', source: 'fund' });
+  const orphanCancelLst = await call({ action: 'list', token: tokenL, cursors: {} });
+  const orphanCancelTrade = (orphanCancelLst.assetTrades || []).find(function (x) { return x.assetId === orphanCancelAsset.asset.id && x.kind === 'buy' && x.status === 'pending'; });
+  t('tạo tài sản quỹ chung có vỏ pending + lệnh mua chờ', orphanCancelAsset.ok === true && !!orphanCancelTrade, orphanCancelAsset.error || '');
+  await call({ action: 'cancelAssetTrade', token: tokenL, id: orphanCancelTrade.id });
+  const orphanCancelAfter = await call({ action: 'list', token: tokenL, cursors: {} });
+  t('huỷ lệnh mua đầu tiên thì vỏ tài sản rỗng biến mất', !(orphanCancelAfter.assets || []).some(function (a) { return a.id === orphanCancelAsset.asset.id; }) && !(orphanCancelAfter.assetTrades || []).some(function (x) { return x.id === orphanCancelTrade.id; }));
+  const orphanRejectAsset = await call({ action: 'saveAsset', token: tokenL, name: 'Tài sản bị từ chối', type: 'gold', unit: 'chỉ', quantity: 1, price: 1000000, fee: 0, date: D(6), person: 'luat', source: 'fund' });
+  const orphanRejectLst = await call({ action: 'list', token: tokenL, cursors: {} });
+  const orphanRejectTrade = (orphanRejectLst.assetTrades || []).find(function (x) { return x.assetId === orphanRejectAsset.asset.id && x.kind === 'buy' && x.status === 'pending'; });
+  await call({ action: 'rejectAssetTrade', token: tokenT, id: orphanRejectTrade.id, reason: 'Không mua nữa' });
+  const orphanRejectAfter = await call({ action: 'list', token: tokenL, cursors: {} });
+  t('từ chối lệnh mua đầu tiên thì vỏ tài sản rỗng biến mất', !(orphanRejectAfter.assets || []).some(function (a) { return a.id === orphanRejectAsset.asset.id; }));
+
+  // Vỏ pending còn lệnh mua khác đang chờ thì không được xoá nhầm
+  const twoBuyAsset = await call({ action: 'saveAsset', token: tokenL, name: 'Tài sản hai lệnh mua', type: 'gold', unit: 'chỉ', quantity: 1, price: 1000000, fee: 0, date: D(6), person: 'luat', source: 'fund' });
+  const twoBuyLst = await call({ action: 'list', token: tokenL, cursors: {} });
+  const twoBuyFirst = (twoBuyLst.assetTrades || []).find(function (x) { return x.assetId === twoBuyAsset.asset.id && x.kind === 'buy' && x.status === 'pending'; });
+  const twoBuySecond = await call({ action: 'saveAssetTrade', token: tokenL, assetId: twoBuyAsset.asset.id, kind: 'buy', quantity: 1, price: 1000000, fee: 0, date: D(6), source: 'fund', person: 'luat' });
+  await call({ action: 'cancelAssetTrade', token: tokenL, id: twoBuyFirst.id });
+  const twoBuyAfterFirst = await call({ action: 'list', token: tokenL, cursors: {} });
+  t('còn lệnh mua thứ hai chờ duyệt thì vỏ pending vẫn còn', (twoBuyAfterFirst.assets || []).some(function (a) { return a.id === twoBuyAsset.asset.id; }));
+  await call({ action: 'cancelAssetTrade', token: tokenL, id: twoBuySecond.trade.id });
+  const twoBuyAfterSecond = await call({ action: 'list', token: tokenL, cursors: {} });
+  t('huỷ hết lệnh mua trên vỏ pending thì tài sản biến mất', !(twoBuyAfterSecond.assets || []).some(function (a) { return a.id === twoBuyAsset.asset.id; }));
+  const urgShellAsset = await call({ action: 'saveAsset', token: tokenL, name: 'Tài sản mua gấp bị phản đối', type: 'gold', unit: 'chỉ', quantity: 1, price: 1000000, fee: 0, date: D(6), person: 'luat', source: 'fund' });
+  const urgShellLst = await call({ action: 'list', token: tokenL, cursors: {} });
+  const urgShellFirst = (urgShellLst.assetTrades || []).find(function (x) { return x.assetId === urgShellAsset.asset.id && x.kind === 'buy' && x.status === 'pending'; });
+  const urgShellSecond = await call({ action: 'saveAssetTrade', token: tokenL, assetId: urgShellAsset.asset.id, kind: 'buy', quantity: 1, price: 1000000, fee: 0, date: D(6), source: 'fund', person: 'luat', urgent: true });
+  await call({ action: 'cancelAssetTrade', token: tokenL, id: urgShellFirst.id });
+  await call({ action: 'ackAssetUrgent', token: tokenT, id: urgShellSecond.trade.id, ok: false });
+  const urgShellAfter = await call({ action: 'list', token: tokenL, cursors: {} });
+  t('phản đối mua gấp trên vỏ pending thì tài sản biến mất', !(urgShellAfter.assets || []).some(function (a) { return a.id === urgShellAsset.asset.id; }));
+
   // xoá tài sản: có giao dịch tiền thì chặn; tài sản trống thì xoá được
   const delGold = await call({ action: 'deleteAsset', token: tokenL, id: 'asset-gold' });
   t('xoá tài sản đã có giao dịch tiền -> bị chặn', delGold.ok !== true, delGold.error || '');

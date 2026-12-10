@@ -7690,7 +7690,8 @@ import * as api from './api.js';
             try {
               await api.ackAssetUrgent(id, false);
               await refreshData(true);
-              if (keepRejectedUrgentDetail && rejectedUrgentTrade) openAssetDetail(rejectedUrgentTrade.assetId);
+              if (keepRejectedUrgentDetail && rejectedUrgentTrade && findAsset(rejectedUrgentTrade.assetId)) openAssetDetail(rejectedUrgentTrade.assetId);
+              else if (keepRejectedUrgentDetail) closeFeatureSheet();
               toast('Đã phản đối giao dịch gấp');
             } catch (err) { fail(err); }
           });
@@ -7708,7 +7709,8 @@ import * as api from './api.js';
             try {
               await api.cancelAssetTrade(id, '');
               await refreshData(true);
-              if (keepAssetDetailCancel && tradeToCancel) openAssetDetail(tradeToCancel.assetId);
+              if (keepAssetDetailCancel && tradeToCancel && findAsset(tradeToCancel.assetId)) openAssetDetail(tradeToCancel.assetId);
+              else if (keepAssetDetailCancel) closeFeatureSheet();
               toast('Đã huỷ giao dịch tài sản');
             } catch (err) { fail(err); }
           });

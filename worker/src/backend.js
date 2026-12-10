@@ -2803,9 +2803,10 @@ function nfSaveAsset(me, body) {
     row.startDate = newStart ? nfDay(newStart) : '';
     row.interestRate = newRate;
   }
-  nfInsert('assets', row);
   var qty = Math.max(0, num(body.quantity));
   if (nfIntegerQty(type, str(body.unit)) && Math.abs(qty - Math.round(qty)) > 1e-9) throw nfError('Số lượng phải là số nguyên.');
+  if (body.source === 'fund' && !(qty > 0)) throw nfError('Mua bằng quỹ chung cần nhập số lượng lớn hơn 0.');
+  nfInsert('assets', row);
   if (qty > 0) {
     var initialInvestment = Math.max(0, num(body.initialInvestment));
     var tradePrice = body.source === 'outside' && initialInvestment > 0
@@ -2849,6 +2850,28 @@ function nfDeleteAsset(me, body) {
   nfRemove('assets', body.id);
   assetTrades.forEach(function (t) { nfRemove('assetTrades', t.id); });
   return { ok: true };
+}
+
+// Vỏ tài sản được tạo ngay khi gửi lệnh mua bằng quỹ chung. Nếu lệnh mua đầu
+// tiên bị huỷ/từ chối mà tài sản vẫn pending, số lượng 0 và chưa có tiền thì
+// dọn cả vỏ lẫn các lệnh rác để không sót thẻ "Chờ mua" trong danh sách.
+function nfDiscardEmptyPendingAsset(assetId) {
+  var asset = nfAssetById(assetId);
+  if (!asset || str(asset.status) !== 'pending' || num(asset.quantity) > 0) return false;
+  var trades = tradesForAsset(assetId);
+  var hasActiveTrade = trades.some(function (t) {
+    return str(t.status) === 'pending' || str(t.status) === 'approved' || (str(t.status) === 'done' && !t.undone);
+  });
+  if (hasActiveTrade) return false;
+  var hasCash = host.queryRows
+    ? (host.queryRows('incomes', { assetId: str(assetId) }).length > 0 ||
+       host.queryRows('expenses', { assetId: str(assetId) }).length > 0)
+    : (readRows('incomes').some(function (r) { return str(r.assetId) === str(assetId); }) ||
+       readRows('expenses').some(function (r) { return str(r.assetId) === str(assetId); }));
+  if (hasCash) return false;
+  trades.forEach(function (t) { nfRemove('assetTrades', t.id); });
+  nfRemove('assets', asset.id);
+  return true;
 }
 
 function nfRequestAssetUndo(me, body) {
@@ -3076,7 +3099,8 @@ function nfAckAssetUrgent(me, body) {
     trade.rejectNote = 'Phản đối giao dịch gấp';
   }
   nfPatch('assetTrades', trade.id, trade);
-  return { ok: true, trade: trade };
+  var discardedUrgentAsset = !body.ok ? nfDiscardEmptyPendingAsset(trade.assetId) : false;
+  return { ok: true, trade: trade, discardedAsset: discardedUrgentAsset };
 }
 
 function nfRejectAssetTrade(me, body) {
@@ -3090,7 +3114,8 @@ function nfRejectAssetTrade(me, body) {
   trade.rejectedAt = nfNow();
   trade.rejectNote = str(body.reason);
   nfPatch('assetTrades', trade.id, trade);
-  return { ok: true, trade: trade };
+  var discardedRejectedAsset = nfDiscardEmptyPendingAsset(trade.assetId);
+  return { ok: true, trade: trade, discardedAsset: discardedRejectedAsset };
 }
 
 function nfCancelAssetTrade(me, body) {
@@ -3104,7 +3129,8 @@ function nfCancelAssetTrade(me, body) {
   trade.cancelledAt = nfNow();
   trade.cancelReason = str(body.reason);
   nfPatch('assetTrades', trade.id, trade);
-  return { ok: true, trade: trade };
+  var discardedCancelledAsset = nfDiscardEmptyPendingAsset(trade.assetId);
+  return { ok: true, trade: trade, discardedAsset: discardedCancelledAsset };
 }
 
 /* ------------------------- child requests -------------------------- */
