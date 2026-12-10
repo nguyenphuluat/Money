@@ -1594,6 +1594,7 @@ import * as api from './api.js';
     if (kind !== 'income' && kind !== 'expenses') return;
     state.filters[kind] = { person: 'all', preset: 'all', from: '', to: '', category: 'all', q: '' };
     if (kind === 'expenses' && includeStatus) state.filter = 'all';
+    keepScrollThroughRender();
     render();
   }
 
@@ -1720,6 +1721,7 @@ import * as api from './api.js';
     };
     state.filterDraft = null;
     closeDialog($('#filterSheet'));
+    keepScrollThroughRender();
     render();
   }
 
@@ -3509,9 +3511,50 @@ import * as api from './api.js';
     openDialog($('#moreSheet'), '#moreBody .menu-row');
   }
 
+  // Đổi bộ lọc tại chỗ: giữ nguyên vị trí cuộn. Nếu nội dung mới ngắn hơn,
+  // thêm khoảng đệm để trình duyệt không kéo trang về đầu (giống bị tải lại).
+  var scrollKeepUntil = 0;
+  var scrollKeepView = '';
+  var SCROLL_KEEP_MS = 8000;
+
+  function keepScrollThroughRender() {
+    scrollKeepView = state.view;
+    scrollKeepUntil = Date.now() + SCROLL_KEEP_MS;
+  }
+
+  function currentScrollY() {
+    var scroller = document.scrollingElement || document.documentElement;
+    return window.pageYOffset != null ? window.pageYOffset : (scroller ? scroller.scrollTop : 0);
+  }
+
+  function restoreScrollPosition(y) {
+    var scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return;
+    var content = $('#content');
+    var spacer = content ? content.querySelector('.scroll-keep-spacer') : null;
+    // Thêm đệm cho đủ chỗ cuộn tới y. Đo lại vài lần vì thanh cuộn xuất hiện
+    // làm đổi bề rộng/chiều cao trang (một lần đo có thể còn thiếu vài px).
+    for (var i = 0; i < 4; i++) {
+      var max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      if (max >= y || !content) break;
+      if (!spacer) {
+        spacer = document.createElement('div');
+        spacer.className = 'scroll-keep-spacer';
+        spacer.setAttribute('aria-hidden', 'true');
+        content.appendChild(spacer);
+      }
+      var current = parseFloat(spacer.style.height) || 0;
+      spacer.style.height = Math.ceil(current + (y - max) + 1) + 'px';
+    }
+    var limit = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    window.scrollTo(0, Math.min(y, limit));
+  }
+
   function render() {
+    var keepY = (Date.now() < scrollKeepUntil && scrollKeepView === state.view) ? currentScrollY() : null;
     renderContent();
     applyQueuedState();
+    if (keepY !== null) restoreScrollPosition(keepY);
   }
 
   function renderContent() {
@@ -3564,6 +3607,7 @@ import * as api from './api.js';
       : ['overview', 'income', 'expenses', 'loans', 'report', 'assets', 'children', 'cards'];
     if (allowed.indexOf(view) === -1) view = state.childMode ? 'child-home' : 'overview';
     state.view = view;
+    scrollKeepUntil = 0;
     render();
     window.scrollTo(0, 0);
     if (window.history && window.history.replaceState) {
@@ -3652,7 +3696,12 @@ import * as api from './api.js';
     openDialog(sheet, '#optionBody .picker-row.is-selected, #optionBody .picker-row');
     requestAnimationFrame(function () {
       var active = body.querySelector('.picker-row.is-selected') || body.querySelector('.picker-row');
-      if (active) active.scrollIntoView({ block: 'center' });
+      if (!active) return;
+      // Cuộn bên trong sheet, không dùng scrollIntoView để tránh kéo cả trang.
+      var box = body.getBoundingClientRect();
+      var rect = active.getBoundingClientRect();
+      var delta = (rect.top + rect.height / 2) - (box.top + box.height / 2);
+      if (delta) body.scrollTop += delta;
     });
   }
 
@@ -7089,6 +7138,7 @@ import * as api from './api.js';
         var targetId = isAssetSearch ? 'assetSearchInput' : 'searchInput';
         if (state.searchTimer) clearTimeout(state.searchTimer);
         state.searchTimer = setTimeout(function () {
+          keepScrollThroughRender();
           render();
           var input = $('#' + targetId);
           if (input) {
@@ -7133,6 +7183,7 @@ import * as api from './api.js';
       }
       if (ev.target && ev.target.id === 'assetOwnerFilter') {
         state.assetOwnerFilter = ev.target.value || 'all';
+        keepScrollThroughRender();
         render();
       }
       if (ev.target && ev.target.id === 'fAllowExpiry') {
@@ -7415,6 +7466,7 @@ import * as api from './api.js';
           break;
         case 'filter':
           state.filter = trigger.getAttribute('data-filter');
+          keepScrollThroughRender();
           render();
           break;
         case 'open-filter': openFilterSheet(); break;
@@ -7442,6 +7494,7 @@ import * as api from './api.js';
           break;
         case 'clear-search':
           if (state.view === 'income' || state.view === 'expenses') state.filters[state.view].q = '';
+          keepScrollThroughRender();
           render();
           var searchInput = $('#searchInput');
           if (searchInput) searchInput.focus();
@@ -7515,6 +7568,7 @@ import * as api from './api.js';
         case 'open-asset-price-picker': openAssetPricePicker(); break;
         case 'asset-filter':
           state.assetFilter = trigger.getAttribute('data-filter') || 'all';
+          keepScrollThroughRender();
           render();
           break;
         case 'asset-price':
