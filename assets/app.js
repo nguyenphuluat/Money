@@ -668,10 +668,14 @@ import * as api from './api.js';
     if (months <= 0 || rate <= 0) return 0;
     var base = Number(asset.cost) > 0 ? Number(asset.cost) : assetValue(asset);
     if (base <= 0) return 0;
-    var remainingDays = daysFromToday(assetMaturity(asset));
-    if (remainingDays === null) return base * rate / 100 * months / 12;
-    if (remainingDays <= 0) return 0;
-    return base * rate / 100 * remainingDays / 365;
+    var maturity = assetMaturity(asset);
+    if (!maturity) return base * rate / 100 * months / 12;
+    var start = toDate(asset.startDate);
+    var end = toDate(maturity);
+    if (!start || !end) return base * rate / 100 * months / 12;
+    var termDays = Math.round((end.getTime() - start.getTime()) / 86400000);
+    if (!(termDays > 0)) return base * rate / 100 * months / 12;
+    return base * rate / 100 * termDays / 365;
   }
 
   function rateInputText(rate) {
@@ -2098,7 +2102,7 @@ import * as api from './api.js';
       '<span class="asset-card-main"><span class="asset-card-name">' + esc(asset.name) + '</span>' +
       '<span class="asset-card-meta">' + esc(meta.label) + ' · ' + esc(asset.owner || 'Cả hai') + statusText + maturityTag + '</span>' +
       (expected > 0
-        ? '<span class="asset-card-interest">Lãi dự kiến <b data-asset-amount data-value="' + expected + '">' + assetValueHtml(expected) + '</b>' +
+        ? '<span class="asset-card-interest">Tổng lãi dự kiến <b data-asset-amount data-value="' + expected + '">' + assetValueHtml(expected) + '</b>' +
           (rate > 0 ? ' · ' + rateInputText(rate) + '%/năm' : '') + '</span>'
         : '') +
       (reserved ? '<span class="asset-card-reserved">' + (asset.type === 'saving' ? money(reserved) + ' đang chờ rút' : fmtQty(reserved) + ' ' + esc(asset.unit) + ' đang giữ chỗ để bán') + '</span>' : '') + '</span>' +
@@ -2275,7 +2279,7 @@ import * as api from './api.js';
   function assetInterestBar(list) {
     var sum = assetExpectedTotal(list);
     if (!(sum.total > 0)) return '';
-    return '<div class="term-interest-bar"><span>Lãi dự kiến đến đáo hạn<small>' + sum.count + ' khoản có lãi cố định</small></span>' +
+    return '<div class="term-interest-bar"><span>Tổng lãi dự kiến cả kỳ<small>' + sum.count + ' khoản có lãi cố định</small></span>' +
       '<b data-asset-amount data-value="' + sum.total + '">' + assetValueHtml(sum.total) + '</b></div>';
   }
 
@@ -3008,7 +3012,7 @@ import * as api from './api.js';
         (asset.startDate ? '<div><span>Ngày gửi</span><b>' + fmtDate(asset.startDate) + '</b></div>' : '') +
         (maturity ? '<div><span>Đáo hạn</span><b>' + fmtDate(maturity) + '</b><span>' + maturityText(maturity) + '</span></div>' : '') +
         (interestRate > 0 ? '<div><span>Lãi suất</span><b>' + rateInputText(interestRate) + ' %/năm</b></div>' : '') +
-        (expectedInterest > 0 ? '<div><span>Lãi dự kiến</span><b data-asset-amount data-value="' + expectedInterest + '">' + assetValueHtml(expectedInterest) + '</b><span>đến ngày đáo hạn</span></div>' : '')
+        (expectedInterest > 0 ? '<div><span>Lãi dự kiến</span><b data-asset-amount data-value="' + expectedInterest + '">' + assetValueHtml(expectedInterest) + '</b><span>cả kỳ hạn</span></div>' : '')
       ) : '') +
       '</div>' +
       (asset.note ? '<p class="detail-note">' + esc(asset.note) + '</p>' : '') +

@@ -63,12 +63,12 @@ function close(actual, expected, label) {
   pass += 1;
 }
 
-// Giữ đúng mốc ngày để công thức bám ngày đáo hạn, không phải cả kỳ hạn.
+// daysFromToday vẫn dùng cho nhãn đếm ngược đáo hạn; lãi dự kiến thì tính cả kỳ.
 eq(api.daysFromToday('2027-06-05'), 177, 'số ngày còn lại tới đáo hạn');
 
 const saving = { type: 'saving', quantity: 1, price: 100000000, cost: 100000000, interestRate: 7.4, termMonths: 12, startDate: '2026-06-05' };
 eq(api.assetMaturity(saving), '2027-06-05', 'ngày đáo hạn');
-close(api.assetExpectedInterest(saving), 100000000 * 0.074 * 177 / 365, 'lãi dự kiến theo số ngày còn lại');
+close(api.assetExpectedInterest(saving), 7400000, 'lãi dự kiến cả kỳ từ ngày gửi đến đáo hạn');
 
 // Chưa ghi ngày gửi: dùng trọn kỳ hạn.
 const noStart = { type: 'saving', quantity: 1, price: 100000000, cost: 100000000, interestRate: 7.4, termMonths: 12 };
@@ -78,14 +78,14 @@ close(api.assetExpectedInterest(noStart), 7400000, 'chưa có ngày gửi thì t
 const twoYears = { type: 'saving', quantity: 1, price: 100000000, cost: 100000000, interestRate: 7.4, termMonths: 24, startDate: '2026-06-05' };
 eq(api.assetMaturity(twoYears), '2028-06-05', 'đáo hạn kỳ hạn 24 tháng');
 eq(api.daysFromToday(api.assetMaturity(twoYears)), 543, 'số ngày còn lại của kỳ hạn 24 tháng');
-close(api.assetExpectedInterest(twoYears), 100000000 * 0.074 * 543 / 365, 'lãi dự kiến kỳ hạn 24 tháng');
+close(api.assetExpectedInterest(twoYears), 100000000 * 0.074 * 731 / 365, 'lãi dự kiến cả kỳ hạn 24 tháng');
 
 // Tài sản đã tất toán (số lượng 0) không còn lãi dự kiến.
 eq(api.assetExpectedInterest({ type: 'saving', quantity: 0, price: 100000000, cost: 100000000, interestRate: 7.4, termMonths: 12, startDate: '2026-06-05' }), 0, 'tài sản đã đóng');
 
-// Đã đáo hạn thì không cộng thêm lãi dự kiến.
+// Đã đáo hạn vẫn giữ tổng lãi của cả kỳ đã qua (sổ vẫn còn trên sổ).
 const matured = { type: 'saving', quantity: 1, price: 100000000, cost: 100000000, interestRate: 7.4, termMonths: 12, startDate: '2025-01-01' };
-eq(api.assetExpectedInterest(matured), 0, 'đã đáo hạn thì lãi dự kiến bằng 0');
+close(api.assetExpectedInterest(matured), 7400000, 'đã đáo hạn vẫn hiện tổng lãi cả kỳ');
 
 // Không có lãi suất / không kỳ hạn / không phải tài sản lãi cố định.
 eq(api.assetExpectedInterest({ type: 'saving', quantity: 1, price: 100000000, cost: 100000000, termMonths: 12, startDate: '2026-06-05' }), 0, 'thiếu lãi suất');
@@ -94,19 +94,19 @@ eq(api.assetExpectedInterest({ type: 'gold', quantity: 2, price: 50000000, cost:
 
 // Giấy tờ có giá cũng dùng chung công thức.
 const cert = { type: 'depositCert', quantity: 1, price: 100000000, cost: 100000000, interestRate: 7.4, termMonths: 12, startDate: '2026-06-05' };
-close(api.assetExpectedInterest(cert), 100000000 * 0.074 * 177 / 365, 'chứng chỉ tiền gửi');
+close(api.assetExpectedInterest(cert), 7400000, 'chứng chỉ tiền gửi cả kỳ');
 
 // Không có giá vốn thì lấy giá trị hiện tại làm gốc tính lãi.
 const noCost = { type: 'saving', quantity: 100, price: 1000000, cost: 0, interestRate: 7.4, termMonths: 12, startDate: '2026-06-05' };
-close(api.assetExpectedInterest(noCost), 100000000 * 0.074 * 177 / 365, 'gốc tính lãi lấy theo giá trị hiện tại khi thiếu giá vốn');
+close(api.assetExpectedInterest(noCost), 7400000, 'gốc tính lãi lấy theo giá trị hiện tại khi thiếu giá vốn');
 
 // Ngày đáo hạn kẹp đúng cuối tháng (31/1 + 1 tháng) và năm nhuận.
 eq(api.assetMaturity({ type: 'saving', termMonths: 1, startDate: '2026-01-31' }), '2026-02-28', 'kẹp cuối tháng 2/2026');
 eq(api.assetMaturity({ type: 'saving', termMonths: 1, startDate: '2024-01-31' }), '2024-02-29', 'kẹp cuối tháng 2 năm nhuận');
 eq(api.assetMaturity({ type: 'gold', termMonths: 12, startDate: '2026-01-31' }), '', 'tài sản không kỳ hạn không có ngày đáo hạn');
 
-// Bắt đầu trong tương lai vẫn tính được (chỉ dựa trên ngày đáo hạn).
+// Bắt đầu trong tương lai vẫn tính trọn cả kỳ từ ngày gửi đến đáo hạn.
 const future = { type: 'saving', quantity: 1, price: 100000000, cost: 100000000, interestRate: 7.4, termMonths: 12, startDate: '2027-01-01' };
-close(api.assetExpectedInterest(future), 100000000 * 0.074 * 387 / 365, 'khoản gửi bắt đầu trong tương lai');
+close(api.assetExpectedInterest(future), 7400000, 'khoản gửi bắt đầu trong tương lai tính cả kỳ');
 
 console.log('FRONTEND LÃI DỰ KIẾN: ' + pass + '/' + pass + ' PASS');
