@@ -1382,6 +1382,17 @@ dialog.sheet--feature { max-width: 680px; }
 .wealth-mini-stats b { font-size: var(--text-control); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .asset-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.term-interest-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 12px; padding: 10px 14px;
+  border: 1px solid var(--teal-line); border-radius: var(--r-control);
+  background: var(--teal-tint-soft); color: var(--teal-hover);
+  font-size: var(--text-caption); font-weight: 600;
+}
+.term-interest-bar > span { display: grid; gap: 1px; min-width: 0; }
+.term-interest-bar small { font-size: var(--text-caption); font-weight: 500; color: var(--muted); }
+.term-interest-bar b { font-size: var(--text-body); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.term-interest-bar b.is-masked { letter-spacing: .06em; }
 .asset-card {
   display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px;
   width: 100%; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-card);
@@ -1396,8 +1407,11 @@ dialog.sheet--feature { max-width: 680px; }
 .asset-card-main { display: grid; gap: 3px; min-width: 0; }
 .asset-card-name { font-size: var(--text-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-card-meta, .asset-card-reserved, .asset-card-figures small { font-size: var(--text-caption); color: var(--muted); }
-.asset-card-meta, .asset-card-reserved { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-card-meta, .asset-card-reserved, .asset-card-interest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-card-reserved { color: var(--amber-ink); }
+.asset-card-interest { font-size: var(--text-caption); color: var(--teal-hover); }
+.asset-card-interest b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.asset-card-interest.is-masked b { letter-spacing: .06em; }
 .asset-card-figures { display: grid; gap: 2px; justify-items: end; text-align: right; font-variant-numeric: tabular-nums; }
 .asset-card-figures b { font-size: var(--text-body); font-weight: 600; }
 .asset-card-figures > span { font-size: var(--text-caption); font-weight: 500; }

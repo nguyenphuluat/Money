@@ -662,6 +662,7 @@ import * as api from './api.js';
 
   function assetExpectedInterest(asset) {
     if (!asset || !isTermAssetType(asset.type)) return 0;
+    if (!(Number(asset.quantity) > 0)) return 0;
     var months = Math.round(Number(asset.termMonths) || 0);
     var rate = Number(asset.interestRate) || 0;
     if (months <= 0 || rate <= 0) return 0;
@@ -2080,6 +2081,8 @@ import * as api from './api.js';
     var meta = assetTypeMeta(asset.type);
     var value = assetValue(asset);
     var pl = assetUnrealized(asset);
+    var expected = assetExpectedInterest(asset);
+    var rate = Number(asset.interestRate) || 0;
     var reserved = asset.type === 'saving' ? assetReservedSavings(asset) : assetReserved(asset);
     var isClosed = asset.quantity <= 0 && asset.status !== 'pending';
     var statusText = asset.status === 'pending' ? ' · Chờ mua' : (isClosed ? ' · Đã đóng' : '');
@@ -2094,6 +2097,10 @@ import * as api from './api.js';
       '<span class="asset-icon" style="--asset-color:' + meta.color + '">' + icon(meta.icon, 20) + '</span>' +
       '<span class="asset-card-main"><span class="asset-card-name">' + esc(asset.name) + '</span>' +
       '<span class="asset-card-meta">' + esc(meta.label) + ' · ' + esc(asset.owner || 'Cả hai') + statusText + maturityTag + '</span>' +
+      (expected > 0
+        ? '<span class="asset-card-interest">Lãi dự kiến <b data-asset-amount data-value="' + expected + '">' + assetValueHtml(expected) + '</b>' +
+          (rate > 0 ? ' · ' + rateInputText(rate) + '%/năm' : '') + '</span>'
+        : '') +
       (reserved ? '<span class="asset-card-reserved">' + (asset.type === 'saving' ? money(reserved) + ' đang chờ rút' : fmtQty(reserved) + ' ' + esc(asset.unit) + ' đang giữ chỗ để bán') + '</span>' : '') + '</span>' +
       '<span class="asset-card-figures"><b data-asset-amount data-value="' + value + '">' + assetValueHtml(value) + '</b>' +
       '<span class="' + (pl >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + pl + '" data-format="signed">' + assetSignedText(pl) + '</span>' +
@@ -2255,8 +2262,25 @@ import * as api from './api.js';
     });
   }
 
+  function assetExpectedTotal(list) {
+    var total = 0, count = 0;
+    (list || []).forEach(function (a) {
+      if ((Number(a.quantity) || 0) <= 0) return;
+      var value = assetExpectedInterest(a);
+      if (value > 0) { total += value; count += 1; }
+    });
+    return { total: total, count: count };
+  }
+
+  function assetInterestBar(list) {
+    var sum = assetExpectedTotal(list);
+    if (!(sum.total > 0)) return '';
+    return '<div class="term-interest-bar"><span>Lãi dự kiến đến đáo hạn<small>' + sum.count + ' khoản có lãi cố định</small></span>' +
+      '<b data-asset-amount data-value="' + sum.total + '">' + assetValueHtml(sum.total) + '</b></div>';
+  }
+
   function assetListHtml(list) {
-    if (list.length) return '<div class="asset-list">' + list.map(assetCardHtml).join('') + '</div>';
+    if (list.length) return assetInterestBar(list) + '<div class="asset-list">' + list.map(assetCardHtml).join('') + '</div>';
     return emptyState({
       icon: 'assets',
       title: state.data.assets.length ? 'Không có tài sản phù hợp' : 'Chưa có tài sản nào',
