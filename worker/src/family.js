@@ -1663,7 +1663,7 @@ export class FamilyDB {
       const a = one('SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN quantity > 0 THEN 1 ELSE 0 END),0) AS cnt,' +
         ' COALESCE(SUM(quantity*price),0) AS val, COALESCE(SUM(cost),0) AS cost, COALESCE(SUM(realized),0) AS realized FROM assets');
       const trades = q('SELECT kind, COALESCE(SUM(quantity*price + CASE WHEN kind = \'buy\' THEN COALESCE(fee,0) ELSE -COALESCE(fee,0) END),0) AS amt' +
-        ' FROM assetTrades WHERE status = \'done\' AND source = \'fund\' AND substr(date,1,7) = ? AND kind IN (\'buy\', \'sell\') GROUP BY kind', month);
+        ' FROM assetTrades WHERE status = \'done\' AND source = \'fund\' AND (undone IS NULL OR undone = \'\' OR CAST(undone AS REAL) = 0) AND substr(date,1,7) = ? AND kind IN (\'buy\', \'sell\') GROUP BY kind', month);
       let bought = 0, sold = 0;
       for (const r of trades) {
         if (r.kind === 'buy') bought = n0(r.amt);
