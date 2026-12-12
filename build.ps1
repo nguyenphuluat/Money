@@ -4,6 +4,10 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
 npx --yes esbuild assets/app.js --bundle --minify --format=esm --target=es2020 --charset=utf8 --outfile=assets/app.min.js
+# Chunk lazy theo man hinh (Vay no / Bao cao / Con): tai dong luc mo man lan dau, khong nam trong app.min.js.
+npx --yes esbuild assets/views-loans.js --bundle --minify --format=esm --target=es2020 --charset=utf8 --outfile=assets/views-loans.min.js
+npx --yes esbuild assets/views-report.js --bundle --minify --format=esm --target=es2020 --charset=utf8 --outfile=assets/views-report.min.js
+npx --yes esbuild assets/views-children.js --bundle --minify --format=esm --target=es2020 --charset=utf8 --outfile=assets/views-children.min.js
 npx --yes esbuild assets/app.css --minify --charset=utf8 --outfile=assets/app.min.css
 npx --yes esbuild assets/reset-password.js --minify --charset=utf8 --outfile=assets/reset-password.min.js
 
@@ -38,4 +42,4 @@ if ($apiMatch.Success) {
 
 Write-Host "Version: $ver"
 
-Write-Host 'Build xong: app.min.js, app.min.css, reset-password.min.js'
+Write-Host 'Build xong: app.min.js, views-loans.min.js, views-report.min.js, views-children.min.js, app.min.css, reset-password.min.js'

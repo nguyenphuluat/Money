@@ -3258,411 +3258,7 @@ import * as api from './api.js';
 
   /* ========================= WEALTH: CHILDREN ========================= */
 
-  var CHILD_REQUEST_LABELS = {
-    pending: { label: 'Chờ duyệt', tone: 'wait' },
-    approved: { label: 'Đã duyệt, chờ mua', tone: 'info' },
-    purchased: { label: 'Đã mua', tone: 'ok' },
-    rejected: { label: 'Bị từ chối', tone: 'bad' },
-    cancelled: { label: 'Đã huỷ', tone: 'muted' },
-    refund_pending: { label: 'Đã mua, chờ hoàn tiền', tone: 'warn' },
-    refunded: { label: 'Đã hoàn tiền', tone: 'ok' }
-  };
-
-  function childRequestCard(row, parentMode) {
-    var child = findChild(row.childId);
-    var st = CHILD_REQUEST_LABELS[row.status] || CHILD_REQUEST_LABELS.pending;
-    var actions = '';
-    var urgentAck = row.urgent && row.status === 'approved' && row.urgentBy !== state.user &&
-      row.agreed[state.user] !== true && !row.urgentAck;
-    var urgentPending = row.urgent && !row.urgentAck;
-    if (parentMode) {
-      if (row.status === 'pending') {
-        if (row.overLimit) {
-          actions = '<button class="btn btn--primary btn--sm" type="button" data-act="open-allowance" data-child="' + esc(row.childId) + '">' + icon('plus', 14) + 'Cấp thêm hạn mức</button>' +
-            '<button class="btn btn--ghost btn--sm" type="button" data-act="reject-child" data-id="' + esc(row.id) + '">Từ chối</button>';
-        } else {
-          actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="approve-child" data-id="' + esc(row.id) + '">' + icon('check', 15) + 'Duyệt</button>' +
-            '<button class="btn btn--ghost btn--sm" type="button" data-act="urgent-child" data-id="' + esc(row.id) + '">' + icon('bolt', 14) + 'Duyệt gấp</button>' +
-            '<button class="btn btn--ghost btn--sm" type="button" data-act="reject-child" data-id="' + esc(row.id) + '">Từ chối</button>';
-        }
-      } else if (row.status === 'approved') {
-        if (urgentAck) {
-          actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="ack-child-urgent-yes" data-id="' + esc(row.id) + '">Xác nhận gấp</button>' +
-            '<button class="btn btn--ghost btn--sm" type="button" data-act="ack-child-urgent-no" data-id="' + esc(row.id) + '">Phản đối</button>';
-        } else if (urgentPending) {
-          actions = '<span class="trade-wait">' + icon('clock', 13) + 'Chờ người còn lại xác nhận gấp</span>';
-        } else {
-          actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="complete-child" data-id="' + esc(row.id) + '">Xác nhận đã mua</button>';
-        }
-      } else if (row.status === 'purchased') {
-        actions = '<button class="btn btn--ghost btn--sm" type="button" data-act="refund-child" data-id="' + esc(row.id) + '">Yêu cầu hoàn tiền</button>';
-      } else if (row.status === 'refund_pending') {
-        actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="confirm-refund" data-id="' + esc(row.id) + '">Xác nhận đã nhận lại tiền</button>';
-      }
-    } else {
-      if (row.status === 'approved') {
-        if (urgentPending) {
-          actions = '<span class="trade-wait">' + icon('clock', 13) + 'Chờ bố mẹ xác nhận gấp</span>';
-        } else {
-          actions = '<button class="btn btn--secondary btn--sm" type="button" data-act="complete-child" data-id="' + esc(row.id) + '">Đã mua</button>';
-        }
-      }
-      if (row.status === 'pending' || row.status === 'approved') {
-        actions += '<button class="btn btn--ghost btn--sm" type="button" data-act="cancel-child" data-id="' + esc(row.id) + '">Huỷ yêu cầu</button>';
-      } else if (row.status === 'purchased') {
-        actions = '<button class="btn btn--ghost btn--sm" type="button" data-act="refund-child" data-id="' + esc(row.id) + '">Yêu cầu hoàn tiền</button>';
-      }
-    }
-    var allocations = row.allocations || [];
-    var deductions = row.deductions || [];
-    var allocTotal = allocations.reduce(function (sum, d) { return sum + (Number(d.amount) || 0); }, 0);
-    var deductedTotal = deductions.reduce(function (sum, d) { return sum + (Number(d.amount) || 0); }, 0);
-    var missing = Math.max(0, (Number(row.amount) || 0) - allocTotal);
-    return '<div class="child-request">' +
-      '<div class="child-request-head"><div><b>' + esc(row.title) + '</b>' +
-      '<p>' + esc(child ? child.name : 'Con') + ' · ' + fmtDate(row.date) + ' · ' + esc(categoryLabel(row.category || 'other', 'expenses')) + '</p></div>' +
-      '<strong>' + money(row.amount) + '</strong></div>' +
-      '<div class="child-request-foot">' + statusChip(st.label, st.tone) +
-      ((row.status === 'pending' || row.status === 'approved') ? approvalChipsHtml(row.agreed) : '') +
-      (row.status === 'refund_pending' ? refundChipsHtml(row.refundAgreed) : '') +
-      (row.urgent ? '<span class="mini-status is-warn"' + pillPadStyle('bolt', 12) + '>' + icon('bolt', 12) + 'Duyệt gấp</span>' : '') +
-      (row.urgentAck === 'ok' ? '<span class="mini-status is-ok">Đã xác nhận gấp</span>' : '') +
-      (row.urgentAck === 'no' ? '<span class="mini-status is-bad">Phản đối gấp</span>' : '') +
-      (row.overLimit ? '<span class="mini-status is-warn">Vượt hạn mức</span>' : '') +
-      ((row.status === 'pending' || row.status === 'approved') && allocTotal ? '<span class="child-request-alloc">Giữ chỗ ' + money(allocTotal) + '</span>' : '') +
-      ((row.status === 'purchased' || row.status === 'refund_pending') && deductedTotal ? '<span class="child-request-alloc">Đã trừ ' + money(deductedTotal) + '</span>' : '') +
-      (row.status === 'refunded' ? '<span class="child-request-alloc">Đã hoàn ' + money(row.amount) + '</span>' : '') +
-      (row.overLimit && missing ? '<span class="child-request-alloc is-warn">Cần cấp thêm ' + money(missing) + '</span>' : '') +
-      (actions ? '<div class="trade-actions">' + actions + '</div>' : '') + '</div></div>';
-  }
-
-  function childCardHtml(child) {
-    var m = childMetrics(child.id);
-    var pct = m.total ? Math.min(100, Math.round((m.activeUsed / m.total) * 100)) : 0;
-    return '<article class="child-card"><div class="child-card-head"><span class="avatar avatar--c' + (state.data.children.indexOf(child) % 6) + '">' + esc(initials(child.name)) + '</span>' +
-      '<div><h3>' + esc(child.name) + '</h3><p>' + esc(child.role) + '</p></div>' +
-      '<button class="btn btn--ghost btn--sm" type="button" data-act="open-child" data-id="' + esc(child.id) + '">Xem</button></div>' +
-      '<div class="child-balance"><span>Còn có thể xin</span><b>' + money(m.available) + '</b></div>' +
-      '<div class="child-progress"><span style="width:' + pct + '%"></span></div>' +
-      '<div class="child-card-meta"><span>Đã dùng ' + money(m.activeUsed) + '</span><span>Giữ chỗ ' + money(m.reserved) + '</span></div>' +
-      '<button class="section-link child-link" type="button" data-act="preview-child" data-id="' + esc(child.id) + '">Xem như con</button></article>';
-  }
-
-  function renderChildren() {
-    var kids = state.data.children || [];
-    var total = kids.reduce(function (s, c) { return s + childMetrics(c.id).total; }, 0);
-    var used = kids.reduce(function (s, c) { return s + childMetrics(c.id).used; }, 0);
-    var available = kids.reduce(function (s, c) { return s + childMetrics(c.id).available; }, 0);
-    var contributed = kids.reduce(function (s, c) { return s + childMetrics(c.id).contributed; }, 0);
-    var pendingRequests = state.data.childRequests.filter(function (r) { return r.status === 'pending' || r.status === 'approved' || r.status === 'refund_pending'; });
-    var pendingContribs = state.data.contributions.filter(function (c) { return c.status === 'pending'; });
-    var html = pageHead('Con', kids.length + ' tài khoản con · hạn mức là mức tối đa được xin, không phải tiền đã cấp.',
-      '<button class="btn btn--secondary" type="button" data-act="open-parent-child-request">' + icon('plus', 17) + 'Tạo yêu cầu</button>' +
-      '<button class="btn btn--secondary" type="button" data-act="open-child-account">' + icon('child', 17) + 'Thêm con</button>' +
-      '<button class="btn btn--primary" type="button" data-act="open-allowance">' + icon('plus', 18) + 'Cấp hạn mức</button>');
-    html += '<div class="stat-row stat-row--children">' +
-      '<article class="stat-card"><span class="stat-label">Tổng hạn mức</span><span class="stat-value">' + money(total) + '</span><span class="stat-sub">Đang còn hiệu lực</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Đã dùng</span><span class="stat-value is-expense">' + money(used) + '</span><span class="stat-sub">Đã mua và trừ hạn mức</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Còn có thể xin</span><span class="stat-value is-income">' + money(available) + '</span><span class="stat-sub">Sau khi trừ giữ chỗ</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Con đã đóng góp</span><span class="stat-value">' + money(contributed) + '</span><span class="stat-sub">Đã nhận vào quỹ chung</span></article></div>';
-    html += '<div class="child-grid">' + (kids.length ? kids.map(childCardHtml).join('') : emptyState({ icon: 'child', title: 'Chưa có tài khoản con', text: 'Tạo tài khoản con để đặt hạn mức và duyệt chi tiêu riêng.' })) + '</div>';
-    html += '<div class="section"><div class="section-head"><h2 class="section-title">Yêu cầu của con</h2><span class="section-note">' + pendingRequests.length + ' đang xử lý</span></div>' +
-      (pendingRequests.length ? '<div class="request-stack">' + pendingRequests.map(function (r) { return childRequestCard(r, true); }).join('') + '</div>'
-        : '<div class="card card-pad"><p class="section-empty">Không có yêu cầu nào đang chờ.</p></div>') + '</div>';
-    html += '<div class="section"><div class="section-head"><h2 class="section-title">Đóng góp chờ xác nhận</h2><span class="section-note">' + pendingContribs.length + '</span></div>' +
-      (pendingContribs.length ? '<div class="request-stack">' + pendingContribs.map(function (c) {
-        var child = findChild(c.childId);
-        return '<div class="child-request"><div class="child-request-head"><div><b>' + esc(child ? child.name : 'Con') + '</b><p>' + fmtDate(c.date) + ' · ' + esc(c.note || 'Đóng góp') + '</p></div><strong>' + money(c.amount) + '</strong></div>' +
-          '<div class="child-request-foot">' + statusChip('Chờ xác nhận', 'wait') +
-          '<div class="trade-actions"><button class="btn btn--secondary btn--sm" type="button" data-act="confirm-contribution" data-id="' + esc(c.id) + '">Xác nhận đã nhận tiền</button></div></div></div>';
-      }).join('') + '</div>' : '<div class="card card-pad"><p class="section-empty">Không có đóng góp đang chờ.</p></div>') + '</div>';
-    return html;
-  }
-
-  function openChildAccountForm() {
-    var body = '<div class="field"><span>Tên của con</span><input class="input" id="fChildName" maxlength="40" placeholder="Ví dụ: Bé An"></div>' +
-      '<div class="field"><span>Mô tả / tuổi</span><input class="input" id="fChildRole" maxlength="40" placeholder="Ví dụ: Con gái · 10 tuổi"></div>' +
-      '<div class="field"><span>Tên đăng nhập</span><input class="input" id="fChildUsername" maxlength="40" autocomplete="off" placeholder="be-an"></div>' +
-      '<div class="field"><span>Mật khẩu ban đầu</span><div class="password-wrap"><input class="input" id="fChildPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"><button class="password-eye" type="button" data-password-toggle="fChildPassword" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
-      '<div class="field"><span>Email đăng nhập <span class="opt">(không bắt buộc)</span></span><input class="input" id="fChildEmail" type="email" inputmode="email" maxlength="80" placeholder="bean@giadinh.vn"></div>' +
-      '<p class="form-note">' + icon('lock', 16) + '<span>Con đăng nhập bằng tên đăng nhập hoặc email. Tài khoản con chỉ nhận dữ liệu của chính con; bố mẹ có thể khoá hoặc đặt lại mật khẩu sau.</span></p>';
-    openFeatureSheet('Thêm tài khoản con', 'Tạo không gian riêng cho con trong gia đình.', body,
-      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--primary" type="button" data-act="save-child-account">' + icon('check', 17) + 'Tạo tài khoản</button>', 'child-account-form');
-  }
-
-  function saveChildAccountFromForm(btn) {
-    var name = fieldValue('fChildName').trim();
-    var childUsername = fieldValue('fChildUsername').trim();
-    var childPassword = fieldValue('fChildPassword');
-    if (!validateFields([
-      { el: $('#fChildName'), ok: !!name, message: 'Nhập tên của con.' },
-      { el: $('#fChildUsername'), ok: !!childUsername, message: 'Nhập tên đăng nhập cho con.' },
-      { el: $('#fChildPassword'), ok: childPassword.length >= 6, message: 'Mật khẩu cần ít nhất 6 ký tự.' }
-    ])) return;
-    runBusy(btn, 'Đang tạo…', async function () {
-      try {
-        await api.saveChild({ name: name, role: fieldValue('fChildRole').trim() || 'Con', username: fieldValue('fChildUsername').trim(), password: fieldValue('fChildPassword'), email: fieldValue('fChildEmail').trim() });
-        await refreshData(true);
-        closeFeatureSheet();
-        toast('Đã tạo tài khoản con');
-      } catch (err) { fail(err); }
-    });
-  }
-
-  function openAllowanceForm(childId) {
-    var child = childId ? findChild(childId) : null;
-    var options = state.data.children.map(function (c) {
-      return '<option value="' + esc(c.id) + '"' + (child && child.id === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>';
-    }).join('');
-    var body = '<div class="field"><span>Tài khoản con</span><select class="input" id="fAllowChild">' + options + '</select></div>' +
-      '<div class="field"><span>Tên khoản hạn mức</span><input class="input" id="fAllowLabel" maxlength="60" value="Cấp thêm"></div>' +
-      '<div class="field"><span>Số tiền</span><input class="input" id="fAllowAmount" inputmode="numeric" placeholder="0"></div>' +
-      '<div class="field"><span>Hạn sử dụng</span><select class="input" id="fAllowExpiry"><option value="1d">1 ngày</option><option value="1w">1 tuần</option><option value="1m" selected>1 tháng</option><option value="1y">1 năm</option><option value="custom">Đến ngày cụ thể</option><option value="">Không thời hạn</option></select></div>' +
-      '<div class="field" id="fAllowCustomWrap" hidden><span>Ngày hết hạn</span><input class="input" id="fAllowCustom" type="date"></div>' +
-      '<div class="field"><span>Tự cấp lại</span><select class="input" id="fAllowPeriod"><option value="extra" selected>Không tự cấp lại</option><option value="weekly">Hàng tuần</option><option value="monthly">Hàng tháng</option><option value="yearly">Hàng năm</option></select></div>' +
-      '<p class="form-note">' + icon('info', 16) + '<span>Hạn mức chỉ là mức tối đa con được xin. Nếu chọn tự cấp lại, khi khoản hạn mức hết hạn hệ thống sẽ sinh một kỳ mới cùng số tiền. Cấp hạn mức không trừ quỹ.</span></p>';
-    openFeatureSheet('Cấp hạn mức', 'Đặt mức tối đa cho một khoảng thời gian.', body,
-      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--primary" type="button" data-act="save-allowance">' + icon('check', 17) + 'Lưu hạn mức</button>', 'allowance-form');
-  }
-
-  function expiryFromSelect(value) {
-    if (!value) return '';
-    if (value === 'custom') return fieldValue('fAllowCustom');
-    var d = new Date();
-    if (value === '1d') d.setDate(d.getDate() + 1);
-    if (value === '1w') d.setDate(d.getDate() + 7);
-    if (value === '1m') d.setMonth(d.getMonth() + 1);
-    if (value === '1y') d.setFullYear(d.getFullYear() + 1);
-    return dateInputValue(d.toISOString());
-  }
-
-  function saveAllowanceFromForm(btn) {
-    var amount = fieldNumber('fAllowAmount');
-    var allowanceExpiry = fieldValue('fAllowExpiry');
-    if (!validateFields([
-      { el: $('#fAllowAmount'), ok: amount > 0, message: 'Nhập hạn mức lớn hơn 0.' },
-      { el: $('#fAllowCustom'), ok: allowanceExpiry !== 'custom' || !!fieldValue('fAllowCustom'), message: 'Chọn ngày hết hạn.' }
-    ])) return;
-    runBusy(btn, 'Đang lưu…', async function () {
-      try {
-        await api.saveAllowance({ childId: fieldValue('fAllowChild'), label: fieldValue('fAllowLabel').trim(), amount: amount, expiresAt: expiryFromSelect(fieldValue('fAllowExpiry')), period: fieldValue('fAllowPeriod') || 'extra' });
-        await refreshData(true);
-        closeFeatureSheet();
-        toast('Đã cấp hạn mức');
-      } catch (err) { fail(err); }
-    });
-  }
-
-  function allowanceHtml(child) {
-    var list = state.data.allowances.filter(function (a) { return a.childId === child.id; }).slice().sort(function (a, b) {
-      var aExp = a.expiresAt || '';
-      var bExp = b.expiresAt || '';
-      if (!aExp && bExp) return 1;
-      if (aExp && !bExp) return -1;
-      return String(aExp).localeCompare(String(bExp)) || String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
-    });
-    var m = childMetrics(child.id);
-    var firstActive = m.active[0] || null;
-    return '<div class="detail-section"><div class="detail-section-head"><h4>Hạn mức</h4><span>' + list.length + ' khoản · trừ gần hết hạn trước</span></div>' +
-      '<div class="allowance-totals"><span>Đã dùng <b>' + money(m.used) + '</b></span>' +
-      '<span>Trong đó đã dùng khoản hết hạn <b>' + money(m.expiredUsed) + '</b></span>' +
-      '<span>Đang giữ chỗ <b>' + money(m.reserved) + '</b></span>' +
-      '<span>Đã hết hạn <b>' + money(m.expired) + '</b></span></div>' +
-      (list.length ? '<div class="allowance-list">' + list.map(function (a) {
-        var expired = a.expiresAt && toDate(a.expiresAt) && toDate(a.expiresAt).getTime() < new Date().setHours(0, 0, 0, 0);
-        var remain = Math.max(0, (Number(a.amount) || 0) - (Number(a.used) || 0));
-        return '<div class="allowance-row' + (expired ? ' is-expired' : '') + '"><div><b>' + esc(a.label) + '</b>' +
-          '<p>' + (a.expiresAt ? 'Hết hạn ' + fmtDate(a.expiresAt) : 'Không thời hạn') + '</p></div>' +
-          '<div class="allowance-values"><b>' + money(remain) + '</b><small>còn lại / ' + money(a.amount) + '</small></div>' +
-          statusChip(expired ? 'Hết hạn' : (a === firstActive ? 'Trừ trước' : 'Đang hiệu lực'), expired ? 'muted' : (a === firstActive ? 'info' : 'ok')) + '</div>';
-      }).join('') + '</div>' : '<p class="section-empty">Chưa có hạn mức.</p>') + '</div>';
-  }
-
-  function openChildSelfPasswordForm() {
-    var body = '<div class="field"><span>Mật khẩu hiện tại</span><div class="password-wrap"><input class="input" id="fChildCurrentPassword" type="password" maxlength="64" autocomplete="current-password"><button class="password-eye" type="button" data-password-toggle="fChildCurrentPassword" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
-      '<div class="field"><span>Mật khẩu mới</span><div class="password-wrap"><input class="input" id="fChildSelfNewPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"><button class="password-eye" type="button" data-password-toggle="fChildSelfNewPassword" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
-      '<div class="field"><span>Nhập lại mật khẩu mới</span><div class="password-wrap"><input class="input" id="fChildSelfNewPasswordConfirm" type="password" maxlength="64" autocomplete="new-password"><button class="password-eye" type="button" data-password-toggle="fChildSelfNewPasswordConfirm" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
-      '<p class="form-note">' + icon('lock', 16) + '<span>Mật khẩu chỉ dùng cho tài khoản con. Bố mẹ vẫn có thể đặt lại nếu con quên.</span></p>';
-    openFeatureSheet('Đổi mật khẩu', 'Cập nhật mật khẩu đăng nhập của con.', body,
-      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--primary" type="button" data-act="save-child-self-password">' + icon('check', 17) + 'Lưu mật khẩu</button>', 'child-self-password-form');
-  }
-
-  function saveChildSelfPasswordFromForm(btn) {
-    var current = fieldValue('fChildCurrentPassword');
-    var pass = fieldValue('fChildSelfNewPassword');
-    var confirm = fieldValue('fChildSelfNewPasswordConfirm');
-    if (!validateFields([
-      { el: $('#fChildCurrentPassword'), ok: !!current, message: 'Nhập mật khẩu hiện tại.' },
-      { el: $('#fChildSelfNewPassword'), ok: pass.length >= 6, message: 'Mật khẩu mới cần ít nhất 6 ký tự.' },
-      { el: $('#fChildSelfNewPasswordConfirm'), ok: pass === confirm, message: 'Mật khẩu nhập lại chưa khớp.' }
-    ])) return;
-    runBusy(btn, 'Đang lưu…', async function () {
-      try {
-        await api.changeChildPassword(current, pass);
-        closeFeatureSheet();
-        toast('Đã đổi mật khẩu');
-      } catch (err) { fail(err); }
-    });
-  }
-
-  function openChildPasswordForm(childId) {
-    var child = findChild(childId);
-    if (!child) return;
-    state.featureChildId = childId;
-    var body = '<div class="detail-summary"><span class="avatar avatar--lg">' + esc(initials(child.name)) + '</span><div><b>' + esc(child.name) + '</b><p>Tên đăng nhập: ' + esc(child.username || '—') + '</p></div></div>' +
-      '<div class="field"><span>Mật khẩu mới</span><div class="password-wrap"><input class="input" id="fChildNewPassword" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự"><button class="password-eye" type="button" data-password-toggle="fChildNewPassword" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
-      '<div class="field"><span>Nhập lại mật khẩu</span><div class="password-wrap"><input class="input" id="fChildNewPasswordConfirm" type="password" maxlength="64" autocomplete="new-password"><button class="password-eye" type="button" data-password-toggle="fChildNewPasswordConfirm" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button></div></div>' +
-      '<p class="form-note">' + icon('lock', 16) + '<span>Chỉ bố mẹ đặt lại được mật khẩu. Con có thể đổi mật khẩu của mình trong phần tài khoản.</span></p>';
-    openFeatureSheet('Đặt lại mật khẩu', 'Cập nhật mật khẩu đăng nhập cho con.', body,
-      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--primary" type="button" data-act="save-child-password">' + icon('check', 17) + 'Lưu mật khẩu</button>', 'child-password-form');
-  }
-
-  function saveChildPasswordFromForm(btn) {
-    var pass = fieldValue('fChildNewPassword');
-    var confirm = fieldValue('fChildNewPasswordConfirm');
-    if (!validateFields([
-      { el: $('#fChildNewPassword'), ok: pass.length >= 6, message: 'Mật khẩu cần ít nhất 6 ký tự.' },
-      { el: $('#fChildNewPasswordConfirm'), ok: pass === confirm, message: 'Mật khẩu nhập lại chưa khớp.' }
-    ])) return;
-    runBusy(btn, 'Đang lưu…', async function () {
-      try {
-        await api.setChildPassword(state.featureChildId, pass);
-        await refreshData(true);
-        closeFeatureSheet();
-        toast('Đã đặt lại mật khẩu');
-      } catch (err) { fail(err); }
-    });
-  }
-
-  function toggleChildActiveFromButton(btn) {
-    var child = findChild(state.featureChildId);
-    if (!child) return;
-    var next = child.active === false;
-    runBusy(btn, 'Đang lưu…', async function () {
-      try {
-        await api.setChildActive(child.id, next);
-        await refreshData(true);
-        openChildDetail(child.id);
-        toast(next ? 'Đã mở khoá tài khoản con' : 'Đã khoá tài khoản con');
-      } catch (err) { fail(err); }
-    });
-  }
-
-  function openChildDetail(childId) {
-    var child = findChild(childId);
-    if (!child) return;
-    state.featureChildId = childId;
-    var m = childMetrics(childId);
-    var requests = state.data.childRequests.filter(function (r) { return r.childId === childId; })
-      .sort(function (a, b) { return atTime(b.createdAt) - atTime(a.createdAt); });
-    var contributors = state.data.contributions.filter(function (c) { return c.childId === childId; });
-    var body = '<div class="asset-detail-head"><span class="avatar avatar--lg">' + esc(initials(child.name)) + '</span>' +
-      '<div class="asset-detail-copy"><h3>' + esc(child.name) + '</h3><p>' + esc(child.role) + ' · ' + esc(child.email) + ' · ' + esc(child.username || '') + ' · ' + (child.active === false ? 'Đã khoá' : 'Đang hoạt động') + '</p></div></div>' +
-      '<div class="child-summary"><span><small>Còn có thể xin</small><b>' + money(m.available) + '</b></span>' +
-      '<span><small>Đã dùng</small><b>' + money(m.used) + '</b></span><span><small>Giữ chỗ</small><b>' + money(m.reserved) + '</b></span>' +
-      '<span><small>Đã đóng góp</small><b>' + money(m.contributed) + '</b></span></div>' +
-      allowanceHtml(child) +
-      '<div class="detail-section"><div class="detail-section-head"><h4>Yêu cầu chi tiêu</h4><span>' + requests.length + '</span></div>' +
-      (requests.length ? '<div class="request-stack">' + requests.map(function (r) { return childRequestCard(r, true); }).join('') + '</div>' : '<p class="section-empty">Chưa có yêu cầu.</p>') + '</div>' +
-      '<div class="detail-section"><div class="detail-section-head"><h4>Đóng góp</h4><span>' + contributors.length + '</span></div>' +
-      (contributors.length ? contributors.map(function (c) {
-        return '<div class="contribution-row"><span>' + fmtDate(c.date) + ' · ' + esc(c.note || 'Đóng góp') + '</span><b>' + money(c.amount) + '</b>' +
-          statusChip(c.status === 'received' ? 'Đã nhận' : 'Chờ xác nhận', c.status === 'received' ? 'ok' : 'wait') + '</div>';
-      }).join('') : '<p class="section-empty">Chưa có đóng góp.</p>') + '</div>' +
-      '<button class="btn btn--secondary btn--block" type="button" data-act="preview-child" data-id="' + esc(child.id) + '">' + icon('eye', 17) + 'Xem như con</button>';
-    openFeatureSheet(child.name, 'Hạn mức, yêu cầu và đóng góp của con.', body,
-      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--ghost" type="button" data-act="child-password">Đặt lại mật khẩu</button>' +
-      '<button class="btn btn--ghost" type="button" data-act="child-toggle">' + (child.active === false ? 'Mở khoá' : 'Khoá') + ' tài khoản</button>' +
-      '<button class="btn btn--primary" type="button" data-act="open-allowance" data-child="' + esc(child.id) + '">' + icon('plus', 16) + 'Cấp hạn mức</button>', 'child-detail');
-  }
-
-  function contributionRow(c, childMode) {
-    var st = c.status === 'received' ? { label: 'Đã nhận', tone: 'ok' } : (c.status === 'rejected' ? { label: 'Bị từ chối', tone: 'bad' } : { label: 'Chờ xác nhận', tone: 'wait' });
-    return '<div class="child-request"><div class="child-request-head"><div><b>' + (childMode ? 'Đóng góp' : (findChild(c.childId) ? findChild(c.childId).name : 'Con')) + '</b>' +
-      '<p>' + fmtDate(c.date) + ' · ' + esc(c.note || 'Không ghi chú') + '</p></div><strong>' + money(c.amount) + '</strong></div>' +
-      '<div class="child-request-foot">' + statusChip(st.label, st.tone) + '</div></div>';
-  }
-
-  function openChildRequestForm(childId, parentMode) {
-    var targetId = childId || state.childId;
-    if (parentMode && !findChild(targetId)) targetId = state.data.children[0] ? state.data.children[0].id : '';
-    var options = parentMode ? state.data.children.map(function (c) {
-      return '<option value="' + esc(c.id) + '"' + (c.id === targetId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
-    }).join('') : '';
-    var m = childMetrics(targetId);
-    var body = (parentMode
-      ? '<label class="field"><span>Tạo cho</span><select class="input" id="fChildPick">' + options + '</select></label>'
-      : '') +
-      '<div class="form-grid">' +
-      '<label class="field form-grid-wide"><span>Tên món</span><input class="input" id="fChildTitle" maxlength="70" placeholder="Ví dụ: Sách bài tập"></label>' +
-      '<label class="field"><span>Số tiền</span><input class="input" id="fChildAmount" inputmode="numeric" placeholder="0"></label>' +
-      '<label class="field"><span>Nhóm chi</span><select class="input" id="fChildCategory">' +
-      ['education', 'shopping', 'entertainment', 'food', 'other'].map(function (id) { return '<option value="' + id + '">' + esc(categoryLabel(id, 'expenses')) + '</option>'; }).join('') +
-      '</select></label><label class="field form-grid-wide"><span>Lý do</span><textarea class="textarea" id="fChildReason" rows="3" maxlength="200" placeholder="Vì sao cần khoản này?"></textarea></label></div>' +
-      '<p class="form-note">' + icon('info', 16) + '<span>Còn có thể xin <b>' + money(m.available) + '</b>. Khoản vượt hạn mức vẫn gửi được; bố mẹ sẽ cấp thêm hạn mức trước khi duyệt.</span></p>';
-    openFeatureSheet(parentMode ? 'Tạo yêu cầu chi cho con' : 'Xin chi tiêu',
-      parentMode ? 'Bố mẹ tạo trước; hai người vẫn cần duyệt.' : 'Gửi yêu cầu để bố mẹ duyệt.', body,
-      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--primary" type="button" data-act="save-child-request">' + icon('check', 17) + 'Gửi yêu cầu</button>', 'child-request-form');
-    state.featureChildId = targetId;
-    state.featureParentChildRequest = !!parentMode;
-  }
-
-  function saveChildRequestFromForm(btn) {
-    var amount = fieldNumber('fChildAmount');
-    var title = fieldValue('fChildTitle').trim();
-    if (!validateFields([
-      { el: $('#fChildTitle'), ok: !!title, message: 'Nhập tên món.' },
-      { el: $('#fChildAmount'), ok: amount > 0, message: 'Nhập số tiền lớn hơn 0.' }
-    ])) return;
-    var parentMode = !!state.featureParentChildRequest;
-    var targetId = parentMode ? (fieldValue('fChildPick') || state.featureChildId) : state.childId;
-    var m = childMetrics(targetId);
-    runBusy(btn, 'Đang gửi…', async function () {
-      try {
-        var payload = { title: title, amount: amount, category: fieldValue('fChildCategory'), reason: fieldValue('fChildReason').trim(), date: dateInputValue(new Date().toISOString()) };
-        if (parentMode) payload.childId = targetId;
-        await api.addChildRequest(payload);
-        await refreshData(true);
-        closeFeatureSheet();
-        toast(amount > m.available ? 'Đã gửi — khoản này vượt hạn mức, cần cấp thêm trước khi duyệt' : 'Đã gửi yêu cầu');
-      } catch (err) { fail(err); }
-    });
-  }
-
-  function openContributionForm() {
-    var m = childMetrics(state.childId);
-    var body = '<div class="field"><span>Số tiền đóng góp</span><input class="input" id="fContribAmount" inputmode="numeric" placeholder="0"></div>' +
-      '<div class="field"><span>Ghi chú</span><input class="input" id="fContribNote" maxlength="100" placeholder="Ví dụ: tiền mừng tuổi"></div>' +
-      '<div class="field"><span>Ngày</span><input class="input" id="fContribDate" type="date" value="' + dateInputValue(new Date().toISOString()) + '"></div>' +
-      '<p class="form-note">' + icon('info', 16) + '<span>Bố mẹ cần xác nhận đã nhận tiền. Khoản này chỉ cộng vào quỹ khi đủ hai người xác nhận.</span></p>';
-    openFeatureSheet('Đóng góp cho gia đình', 'Cảm ơn con đã chia sẻ.', body,
-      '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
-      '<button class="btn btn--primary" type="button" data-act="save-contribution">' + icon('check', 17) + 'Gửi đóng góp</button>', 'contribution-form');
-  }
-
-  function saveContributionFromForm(btn) {
-    var amount = fieldNumber('fContribAmount');
-    if (!validateFields([
-      { el: $('#fContribAmount'), ok: amount > 0, message: 'Nhập số tiền đóng góp.' },
-      { el: $('#fContribDate'), ok: !!fieldValue('fContribDate'), message: 'Chọn ngày đóng góp.' }
-    ])) return;
-    runBusy(btn, 'Đang gửi…', async function () {
-      try {
-        await api.addContribution({ amount: amount, note: fieldValue('fContribNote').trim(), date: fieldValue('fContribDate') });
-        await refreshData(true);
-        closeFeatureSheet();
-        toast('Đã gửi đóng góp, chờ bố mẹ xác nhận');
-      } catch (err) { fail(err); }
-    });
-  }
-
-  function childSafetyFallbackHtml() {
+                                            function childSafetyFallbackHtml() {
     return pageHead('Không gian của con', 'Màn hình gia đình không hiển thị cho tài khoản con.') +
       fakeBalanceHtml() +
       '<p class="form-note">' + icon('lock', 16) + '<span>Đây là thông tin giả để kiểm tra hệ thống, không phải số thật.</span></p>';
@@ -3718,48 +3314,7 @@ import * as api from './api.js';
     } catch (err) { fail(err); }
   }
 
-  function renderChildHome() {
-    var m = childMetrics(state.childId);
-    var requests = state.data.childRequests.slice().sort(function (a, b) { return atTime(b.createdAt) - atTime(a.createdAt); });
-    var html = pageHead('Của con', state.childPreview ? 'Đang xem như con · chỉ dữ liệu an toàn.' : 'Hạn mức và các khoản con đã xin.',
-      '<button class="btn btn--secondary" type="button" data-act="open-contribution">' + icon('gift', 17) + 'Đóng góp</button>' +
-      '<button class="btn btn--primary" type="button" data-act="open-child-request">' + icon('plus', 18) + 'Xin chi tiêu</button>');
-    html += '<section class="child-hero"><div class="child-hero-head"><span class="child-hero-label">Còn có thể xin</span>' +
-      '<span class="child-hero-avatar">' + esc(String(state.profile && state.profile.name || 'Con').charAt(0)) + '</span></div>' +
-      '<span class="child-hero-amount">' + money(m.available) + '</span>' +
-      '<p>Hạn mức tối đa còn lại sau khi trừ các yêu cầu đang chờ.</p>' +
-      '<div class="child-hero-meter"><span style="width:' + (m.total ? Math.min(100, Math.round((m.used / m.total) * 100)) : 0) + '%"></span></div>' +
-      '<div class="child-hero-foot"><span>Đã dùng ' + money(m.used) + '</span><span>Đang giữ chỗ ' + money(m.reserved) + '</span></div></section>';
-    html += '<div class="stat-row stat-row--child">' +
-      '<article class="stat-card"><span class="stat-label">Hạn mức còn hiệu lực</span><span class="stat-value">' + money(m.total) + '</span><span class="stat-sub">Tổng các khoản</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Đã dùng</span><span class="stat-value is-expense">' + money(m.used) + '</span><span class="stat-sub">Gồm cả khoản đã hết hạn</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Đang giữ chỗ</span><span class="stat-value">' + money(m.reserved) + '</span><span class="stat-sub">Cho yêu cầu chờ duyệt</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Đã hết hạn</span><span class="stat-value ' + (m.expired ? 'is-expense' : '') + '">' + money(m.expired) + '</span><span class="stat-sub">Phần còn lại không dùng được</span></article>' +
-      '</div>';
-    html += '<div class="section"><div class="section-head"><h2 class="section-title">Hạn mức của con</h2></div>' +
-      allowanceHtml(state.profile) + '</div>';
-    html += '<div class="section"><div class="section-head"><h2 class="section-title">Yêu cầu của con</h2><span class="section-note">' + requests.length + '</span></div>' +
-      (requests.length ? '<div class="request-stack">' + requests.map(function (r) { return childRequestCard(r, false); }).join('') + '</div>' : '<div class="card card-pad"><p class="section-empty">Con chưa gửi yêu cầu nào.</p></div>') + '</div>';
-    html += '<div class="child-demo-foot"><span>Đây là không gian riêng của con. Con chỉ thấy hạn mức của mình; bố mẹ thấy hạn mức của tất cả các con.</span>' +
-      (state.childPreview ? '<button class="section-link" type="button" data-act="exit-child-preview">Thoát chế độ xem</button>' : '<span>Chế độ tài khoản con</span>') + '</div>';
-    return html;
-  }
-
-  function renderChildContribute() {
-    var m = childMetrics(state.childId);
-    var list = state.data.contributions.slice().sort(function (a, b) { return atTime(b.date) - atTime(a.date); });
-    var html = pageHead('Đóng góp', state.childPreview ? 'Đang xem như con · đóng góp của con.' : 'Cảm ơn con đã chia sẻ với gia đình.',
-      '<button class="btn btn--primary" type="button" data-act="open-contribution">' + icon('plus', 18) + 'Gửi đóng góp</button>');
-    html += '<section class="child-hero child-hero--contribute"><span class="child-hero-label">Tổng đã đóng góp</span>' +
-      '<span class="child-hero-amount">' + money(m.contributed) + '</span><p>Khoản đóng góp chỉ cộng vào quỹ khi cả bố và mẹ xác nhận đã nhận tiền.</p></section>';
-    html += '<div class="section"><div class="section-head"><h2 class="section-title">Lịch sử đóng góp</h2></div>' +
-      (list.length ? '<div class="request-stack">' + list.map(function (c) { return contributionRow(c, true); }).join('') + '</div>' : '<div class="card card-pad"><p class="section-empty">Con chưa đóng góp lần nào.</p></div>') + '</div>';
-    html += '<div class="child-demo-foot"><span>Khoản đóng góp chưa đủ xác nhận sẽ không cộng vào quỹ chung.</span>' +
-      (state.childPreview ? '<button class="section-link" type="button" data-act="exit-child-preview">Thoát chế độ xem</button>' : '<span>Chế độ tài khoản con</span>') + '</div>';
-    return html;
-  }
-
-  function openMoreSheet() {
+      function openMoreSheet() {
     var items = [
       { id: 'loans', label: 'Vay nợ', icon: 'loan', sub: 'Theo dõi khoản vay và lãi' },
       { id: 'cards', label: 'Thẻ tín dụng', icon: 'coin', sub: 'Thẻ đã lưu & sao kê chờ trả' },
@@ -3822,14 +3377,273 @@ import * as api from './api.js';
     window.scrollTo(0, Math.min(y, limit));
   }
 
-  function render() {
+  // Giữ DOM của từng màn đã dựng: chuyển tab chỉ cần gắn lại nút cũ, không dựng lại
+  // toàn bộ danh sách. Chỉ dùng cho điều hướng thuần; mọi render do dữ liệu đổi
+  // (refresh, lọc, lưu form…) đều xoá cache để không hiển thị số cũ.
+  var viewNodes = Object.create(null);
+
+  /* Chunk lazy theo man hinh: chi tai khi mo Vay no / Bao cao / Con lan dau trong phien.
+     Du lieu van qua Worker; chunk chi la code giao dien, khong chua quyen hay so lieu rieng. */
+  var lazyMods = Object.create(null);
+  var lazyPending = Object.create(null);
+  function loadLazy(name) {
+    if (lazyMods[name]) return Promise.resolve(lazyMods[name]);
+    if (lazyPending[name]) return lazyPending[name];
+    var isMin = import.meta.url.indexOf('.min.') !== -1;
+    var file = './views-' + name + (isMin ? '.min.js' : '.js');
+    var ver = '';
+    try { ver = new URL(import.meta.url).search; } catch (err) { ver = ''; }
+    var url = new URL(file + ver, import.meta.url).href;
+    lazyPending[name] = import(url).then(function (mod) {
+      var installed = mod.install(lazyCtx());
+      lazyMods[name] = installed;
+      delete lazyPending[name];
+      return installed;
+    }).catch(function (err) {
+      delete lazyPending[name];
+      throw err;
+    });
+    return lazyPending[name];
+  }
+  function lazyCtx() {
+    return {
+      $: $,
+      $$: $$,
+      ASSET_TRADE_LABELS: ASSET_TRADE_LABELS,
+      EXPENSE_CATEGORIES: EXPENSE_CATEGORIES,
+      STATUS: STATUS,
+      api: api,
+      approvalChipsHtml: approvalChipsHtml,
+      approve: approve,
+      assetMetrics: assetMetrics,
+      assetSignedText: assetSignedText,
+      assetTradeLabel: assetTradeLabel,
+      assetTypeMeta: assetTypeMeta,
+      assetUnrealized: assetUnrealized,
+      assetValue: assetValue,
+      assetValueHtml: assetValueHtml,
+      atTime: atTime,
+      avatar: avatar,
+      balanceEyeButton: balanceEyeButton,
+      balanceValueHtml: balanceValueHtml,
+      budgetSpent: budgetSpent,
+      categoryLabel: categoryLabel,
+      categoryMeta: categoryMeta,
+      childMetrics: childMetrics,
+      childReportCard: childReportCard,
+      closeDialog: closeDialog,
+      closeFeatureSheet: closeFeatureSheet,
+      currentMonthKey: currentMonthKey,
+      dateInputValue: dateInputValue,
+      emptyState: emptyState,
+      esc: esc,
+      exportExpenses: exportExpenses,
+      fail: fail,
+      fieldNumber: fieldNumber,
+      fieldValue: fieldValue,
+      findAsset: findAsset,
+      findChild: findChild,
+      findLoan: findLoan,
+      fmtDate: fmtDate,
+      icon: icon,
+      initials: initials,
+      isConsumptionExpense: isConsumptionExpense,
+      isDebtExpense: isDebtExpense,
+      isOtherIncome: isOtherIncome,
+      isRealIncome: isRealIncome,
+      isRefundedChildSpend: isRefundedChildSpend,
+      loanInterestEntries: loanInterestEntries,
+      loanPaymentsFor: loanPaymentsFor,
+      loanStats: loanStats,
+      loanTotals: loanTotals,
+      memberIds: memberIds,
+      money: money,
+      monthKey: monthKey,
+      nameOf: nameOf,
+      newId: newId,
+      openConfirm: openConfirm,
+      openDialog: openDialog,
+      openFeatureSheet: openFeatureSheet,
+      pageHead: pageHead,
+      pill: pill,
+      pillPadStyle: pillPadStyle,
+      refreshData: refreshData,
+      refundChipsHtml: refundChipsHtml,
+      render: render,
+      runBusy: runBusy,
+      shiftMonth: shiftMonth,
+      shortMoney: shortMoney,
+      signedMoney: signedMoney,
+      state: state,
+      statusChip: statusChip,
+      summaryOk: summaryOk,
+      toDate: toDate,
+      toast: toast,
+      validateFields: validateFields
+    };
+  }
+  function openChildAccountForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.openChildAccountForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function saveChildAccountFromForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.saveChildAccountFromForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openAllowanceForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.openAllowanceForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function saveAllowanceFromForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.saveAllowanceFromForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openChildSelfPasswordForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.openChildSelfPasswordForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function saveChildSelfPasswordFromForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.saveChildSelfPasswordFromForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openChildPasswordForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.openChildPasswordForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function saveChildPasswordFromForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.saveChildPasswordFromForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function toggleChildActiveFromButton() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.toggleChildActiveFromButton.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openChildDetail() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.openChildDetail.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openChildRequestForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.openChildRequestForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function saveChildRequestFromForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.saveChildRequestFromForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openContributionForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.openContributionForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function saveContributionFromForm() {
+    var args = arguments;
+    loadLazy('children').then(function (m) { return m.saveContributionFromForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openLoanDetail() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.openLoanDetail.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openLoanForm() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.openLoanForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function saveLoan() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.saveLoan.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openLoanPaymentForm() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.openLoanPaymentForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function saveLoanPayment() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.saveLoanPayment.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openLoanInterestForm() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.openLoanInterestForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function saveLoanInterest() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.saveLoanInterest.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function askDeleteLoanInterest() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.askDeleteLoanInterest.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function askDeleteLoan() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.askDeleteLoan.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function askDeleteLoanPayment() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.askDeleteLoanPayment.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function syncLoanTerm() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.syncLoanTerm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function syncLoanInterestNotice() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.syncLoanInterestNotice.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function renderLoanTypeSeg() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.renderLoanTypeSeg.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function renderLoanTermSeg() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.renderLoanTermSeg.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function renderLoanInterestModeSeg() {
+    var args = arguments;
+    loadLazy('loans').then(function (m) { return m.renderLoanInterestModeSeg.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function openBudgetForm() {
+    var args = arguments;
+    loadLazy('report').then(function (m) { return m.openBudgetForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function saveBudgetsFromForm() {
+    var args = arguments;
+    loadLazy('report').then(function (m) { return m.saveBudgetsFromForm.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function exportIncomes() {
+    var args = arguments;
+    loadLazy('report').then(function (m) { return m.exportIncomes.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function exportExpenses() {
+    var args = arguments;
+    loadLazy('report').then(function (m) { return m.exportExpenses.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function exportLoans() {
+    var args = arguments;
+    loadLazy('report').then(function (m) { return m.exportLoans.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function exportAssets() {
+    var args = arguments;
+    loadLazy('report').then(function (m) { return m.exportAssets.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function exportAssetTrades() {
+    var args = arguments;
+    loadLazy('report').then(function (m) { return m.exportAssetTrades.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function exportAllowances() {
+    var args = arguments;
+    loadLazy('report').then(function (m) { return m.exportAllowances.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+  function exportContributions() {
+    var args = arguments;
+    loadLazy('report').then(function (m) { return m.exportContributions.apply(null, args); }).catch(function (err) { fail(err); });
+  }
+
+  function render(reuseView) {
     var keepY = (Date.now() < scrollKeepUntil && scrollKeepView === state.view) ? currentScrollY() : null;
-    renderContent();
+    if (!reuseView) viewNodes = Object.create(null);
+    renderContent(reuseView);
     applyQueuedState();
     if (keepY !== null) restoreScrollPosition(keepY);
   }
 
-  function renderContent() {
+  function renderContent(reuseView) {
     renderNav();
     var content = $('#content');
     if (!content) return;
@@ -3852,17 +3666,37 @@ import * as api from './api.js';
         content.innerHTML = childSafetyFallbackHtml();
         return;
       }
-      content.innerHTML = view === 'child-contribute' ? renderChildContribute() : renderChildHome();
+      if (!lazyMods.children) {
+        content.innerHTML = pageHead('Cua con', 'Dang tai man hinh con…') + '<div class="skeleton-block" style="height:150px"></div>';
+        loadLazy('children').then(function () { if (state.childMode) render(); }).catch(function (err) { fail(err); });
+        return;
+      }
+      content.innerHTML = view === 'child-contribute' ? lazyMods.children.renderChildContribute() : lazyMods.children.renderChildHome();
+      return;
+    }
+    var cached = reuseView ? viewNodes[view] : null;
+    if (cached && cached.length) {
+      while (content.firstChild) content.removeChild(content.firstChild);
+      for (var n = 0; n < cached.length; n++) content.appendChild(cached[n]);
+      updateChipRailOverflow();
+      return;
+    }
+    var lazyView = (view === 'loans' || view === 'report' || view === 'children') ? view : null;
+    if (lazyView && !lazyMods[lazyView]) {
+      content.innerHTML = pageHead('Dang tai…', 'Man hinh nay dang tai lan dau trong phien.') +
+        '<div class="skeleton-block" style="height:150px"></div><div class="skeleton-block" style="height:120px;margin-top:16px"></div>';
+      loadLazy(lazyView).then(function () { if (state.view === lazyView) render(); }).catch(function (err) { fail(err); });
       return;
     }
     if (view === 'income') content.innerHTML = renderIncome();
     else if (view === 'expenses') content.innerHTML = renderExpenses();
-    else if (view === 'loans') content.innerHTML = renderLoans();
-    else if (view === 'report') content.innerHTML = renderReport();
+    else if (view === 'loans') content.innerHTML = lazyMods.loans.renderLoans();
+    else if (view === 'report') content.innerHTML = lazyMods.report.renderReport();
     else if (view === 'assets') content.innerHTML = renderAssets();
-    else if (view === 'children') content.innerHTML = renderChildren();
+    else if (view === 'children') content.innerHTML = lazyMods.children.renderChildren();
     else if (view === 'cards') content.innerHTML = renderCards();
     else content.innerHTML = renderOverview();
+    viewNodes[view] = Array.prototype.slice.call(content.childNodes);
     updateChipRailOverflow();
   }
 
@@ -3880,7 +3714,7 @@ import * as api from './api.js';
     if (allowed.indexOf(view) === -1) view = state.childMode ? 'child-home' : 'overview';
     state.view = view;
     scrollKeepUntil = 0;
-    render();
+    render(true);
     window.scrollTo(0, 0);
     if (window.history && window.history.replaceState) {
       try { window.history.replaceState(null, '', '#' + view); } catch (err) { /* preview sandbox */ }
@@ -6011,668 +5845,7 @@ import * as api from './api.js';
     return t.overdue + t.soon;
   }
 
-  function allAgreedLocal() {
-    var agreed = {};
-    memberIds().forEach(function (id) { agreed[id] = true; });
-    return agreed;
-  }
-
-  function addLoanCashLocal(loan) {
-    var me = state.user;
-    var now = loan.createdAt || new Date().toISOString();
-    if (loan.type === 'borrow') {
-      if (state.data.incomes.some(function (i) { return i.id === loan.cashId; })) return;
-      state.data.incomes.push({
-        id: loan.cashId, amount: loan.amount, date: loan.date, member: me,
-        note: 'Vay ' + loan.person + (loan.note ? ' · ' + loan.note : ''),
-        createdBy: me, createdAt: now, category: 'borrow', loanId: loan.id
-      });
-      return;
-    }
-    if (state.data.expenses.some(function (e) { return e.id === loan.cashId; })) return;
-    state.data.expenses.push({
-      id: loan.cashId, title: 'Cho ' + loan.person + ' vay', amount: loan.amount,
-      category: 'lend', reason: loan.note || 'Khoản cho vay', requester: me,
-      created: now, status: 'purchased', agreed: allAgreedLocal(), approvedAt: '',
-      purchasedAt: loan.date, rejectedBy: '', rejectedAt: '', rejectNote: '',
-      cancelledBy: '', cancelledAt: '', cancelReason: '',
-      urgent: false, urgentAt: '', urgentBy: '', urgentAck: '', urgentAckAt: '', urgentAckNote: '',
-      loanId: loan.id
-    });
-  }
-
-  function updateLoanCashLocal(loan) {
-    if (loan.type === 'borrow') {
-      var inc = state.data.incomes.filter(function (i) { return i.id === loan.cashId; })[0];
-      if (inc) {
-        inc.amount = loan.amount;
-        inc.date = loan.date;
-        inc.note = 'Vay ' + loan.person + (loan.note ? ' · ' + loan.note : '');
-      }
-      return;
-    }
-    var exp = state.data.expenses.filter(function (e) { return e.id === loan.cashId; })[0];
-    if (exp) {
-      exp.title = 'Cho ' + loan.person + ' vay';
-      exp.reason = loan.note || 'Khoản cho vay';
-      exp.amount = loan.amount;
-      exp.purchasedAt = loan.date;
-    }
-  }
-
-  function addPaymentCashLocal(loan, payment) {
-    var me = state.user;
-    var now = payment.createdAt || new Date().toISOString();
-    if (loan.type === 'borrow') {
-      if (state.data.expenses.some(function (e) { return e.id === payment.cashId; })) return;
-      state.data.expenses.push({
-        id: payment.cashId, title: 'Trả nợ ' + loan.person, amount: payment.amount,
-        category: 'repay', reason: payment.note || 'Trả nợ', requester: me,
-        created: now, status: 'purchased', agreed: allAgreedLocal(), approvedAt: '',
-        purchasedAt: payment.date, rejectedBy: '', rejectedAt: '', rejectNote: '',
-        cancelledBy: '', cancelledAt: '', cancelReason: '',
-        urgent: false, urgentAt: '', urgentBy: '', urgentAck: '', urgentAckAt: '', urgentAckNote: '',
-        loanId: loan.id
-      });
-      return;
-    }
-    if (state.data.incomes.some(function (i) { return i.id === payment.cashId; })) return;
-    state.data.incomes.push({
-      id: payment.cashId, amount: payment.amount, date: payment.date, member: me,
-      note: 'Thu nợ ' + loan.person + (payment.note ? ' · ' + payment.note : ''),
-      createdBy: me, createdAt: now, category: 'collect', loanId: loan.id
-    });
-  }
-
-  function removeCashLocal(ids) {
-    state.data.expenses = state.data.expenses.filter(function (e) { return ids.indexOf(e.id) === -1; });
-    state.data.incomes = state.data.incomes.filter(function (i) { return ids.indexOf(i.id) === -1; });
-  }
-
-  function loanCard(loan) {
-    var s = loanStats(loan);
-    var isBorrow = loan.type === 'borrow';
-    var pct = s.principal ? Math.round(Math.min(1, s.paid / s.principal) * 100) : 0;
-    var dueCls = s.dueState === 'overdue' ? ' is-overdue' : (s.dueState === 'soon' ? ' is-soon' : '');
-    return '<article class="loan-card' + (s.closed ? ' is-closed' : '') + '" data-open-loan="' + loan.id + '">' +
-      '<div class="loan-card-head"><div class="loan-card-title">' +
-      '<span class="pill ' + (isBorrow ? 'pill--borrow' : 'pill--lend') + '">' + (isBorrow ? 'Đi vay' : 'Cho vay') + '</span>' +
-      '<span class="loan-person">' + esc(loan.person) + '</span></div>' +
-      '<span class="loan-card-amount">' + money(s.remaining) + '</span></div>' +
-      '<div class="loan-card-meta"><span>' + (isBorrow ? 'Còn phải trả' : 'Còn phải thu') + '</span>' +
-      '<span>Vay ' + fmtDate(loan.date) + '</span></div>' +
-      '<div class="loan-bar"><span style="width:' + pct + '%"></span></div>' +
-      '<div class="loan-card-foot"><span>Đã ' + (isBorrow ? 'trả' : 'thu') + ' ' + money(s.paid) + ' / ' + money(s.principal) + '</span>' +
-      '<span class="loan-due' + dueCls + '">' + esc(s.dueText) + '</span></div>' +
-      (s.interestPaid
-        ? '<div class="loan-interest-mini"><span>Lãi đã ' + (isBorrow ? 'trả' : 'nhận') + '</span>' +
-          '<b class="' + (isBorrow ? 'is-expense' : 'is-income') + '">' + money(s.interestPaid) + '</b></div>'
-        : '') +
-      (s.interestCapitalized
-        ? '<div class="loan-interest-mini"><span>Lãi cộng vào gốc</span>' +
-          '<b class="' + (isBorrow ? 'is-expense' : 'is-income') + '">' + money(s.interestCapitalized) + '</b></div>'
-        : '') +
-      '</article>';
-  }
-
-  function renderLoans() {
-    var totals = loanTotals();
-    var html = pageHead('Vay nợ',
-      totals.count
-        ? (totals.count - totals.closed) + ' khoản đang mở · cần thu ' + money(totals.receivable) + ' · cần trả ' + money(totals.payable)
-        : 'Chưa có khoản vay nào',
-      '<button class="btn btn--primary" type="button" data-act="add-loan">' + icon('plus', 18) + 'Thêm khoản vay</button>');
-
-    if (!state.data.loans.length) {
-      return html + emptyState({
-        icon: 'loan',
-        title: 'Sổ vay còn trống',
-        text: 'Ghi lại khoản cho vay hoặc đi vay để biết còn phải thu, phải trả bao nhiêu.',
-        actions: '<button class="btn btn--primary" type="button" data-act="add-loan">' + icon('plus', 18) + 'Thêm khoản vay</button>'
-      });
-    }
-
-    html += '<div class="stat-row stat-row--loans">' +
-      '<article class="stat-card"><span class="stat-label">Cho vay còn thu</span>' +
-      '<span class="stat-value is-income">' + money(totals.receivable) + '</span>' +
-      '<span class="stat-sub">' + (totals.count - totals.closed) + ' khoản đang mở</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Đi vay còn trả</span>' +
-      '<span class="stat-value is-expense">' + money(totals.payable) + '</span>' +
-      '<span class="stat-sub">' + (totals.overdue ? totals.overdue + ' quá hạn' : (totals.soon ? totals.soon + ' sắp đến hạn' : 'Không có khoản gấp')) +
-      '</span></article></div>';
-
-    var filters = [
-      { id: 'all', label: 'Tất cả' },
-      { id: 'lend', label: 'Cho vay' },
-      { id: 'borrow', label: 'Đi vay' },
-      { id: 'due', label: 'Đến hạn' }
-    ];
-    html += '<div class="chip-rail chip-rail--loans" role="group" aria-label="Lọc khoản vay">' + filters.map(function (f) {
-      var count = 0;
-      if (f.id === 'all') count = state.data.loans.length;
-      else if (f.id === 'due') count = totals.overdue + totals.soon;
-      else count = state.data.loans.filter(function (l) { return l.type === f.id; }).length;
-      return '<button class="chip" type="button" data-act="loan-filter" data-filter="' + f.id + '" aria-pressed="' +
-        (state.loanFilter === f.id ? 'true' : 'false') + '">' + f.label + (count ? '<b>' + count + '</b>' : '') + '</button>';
-    }).join('') + '</div>';
-
-    var list = state.data.loans.slice().sort(function (a, b) {
-      var sa = loanStats(a), sb = loanStats(b);
-      if (sa.closed !== sb.closed) return sa.closed ? 1 : -1;
-      var da = sa.dueState === 'overdue' ? 0 : (sa.dueState === 'soon' ? 1 : 2);
-      var db = sb.dueState === 'overdue' ? 0 : (sb.dueState === 'soon' ? 1 : 2);
-      if (da !== db) return da - db;
-      return atTime(b.date) - atTime(a.date);
-    });
-
-    if (state.loanFilter !== 'all') {
-      list = list.filter(function (l) {
-        if (state.loanFilter === 'due') {
-          var s = loanStats(l);
-          return !s.closed && (s.dueState === 'overdue' || s.dueState === 'soon');
-        }
-        return l.type === state.loanFilter;
-      });
-    }
-
-    if (!list.length) {
-      html += emptyState({
-        icon: 'loan',
-        title: 'Không có khoản phù hợp',
-        text: 'Thử chọn “Tất cả” để xem các khoản khác.',
-        actions: '<button class="btn btn--secondary" type="button" data-act="loan-filter" data-filter="all">Xem tất cả</button>'
-      });
-      return html;
-    }
-
-    html += '<div class="loan-list">' + list.map(loanCard).join('') + '</div>';
-    return html;
-  }
-
-  function openLoanDetail(id) {
-    var loan = findLoan(id);
-    if (!loan) return;
-    var s = loanStats(loan);
-    var isBorrow = loan.type === 'borrow';
-    var body = $('#loanDetailBody');
-    var actions = $('#loanDetailActions');
-    if (!body || !actions) return;
-    closeDialog($('#detailSheet'));
-    closeDialog($('#incomeMenu'));
-
-    $('#loanDetailTitle').textContent = loan.person;
-    $('#loanDetailSub').textContent = (isBorrow ? 'Đi vay' : 'Cho vay') + ' · ' +
-      (s.closed ? 'Đã tất toán' : (isBorrow ? 'còn phải trả ' : 'còn phải thu ') + money(s.remaining));
-
-    var payments = s.payments.map(function (p) {
-      return '<div class="payment-row"><div class="payment-main">' +
-        '<span class="payment-amount">' + money(p.amount) + '</span>' +
-        '<span class="payment-date">' + fmtDate(p.date) + (p.note ? ' · ' + esc(p.note) : '') + '</span></div>' +
-        '<button class="btn-icon btn-icon--danger" type="button" data-act="delete-loan-payment" data-id="' + p.id + '" aria-label="Xoá lần trả">' + icon('trash', 18) + '</button></div>';
-    }).join('') || '<p class="section-empty">Chưa có lần ' + (isBorrow ? 'trả' : 'thu') + ' nào.</p>';
-
-    var interestRows = s.interests.length ? s.interests.map(function (entry) {
-      var isCapitalize = (entry.mode || 'pay') === 'capitalize';
-      var modeLabel = isCapitalize
-        ? 'Cộng vào gốc'
-        : (isBorrow ? 'Lãi đã trả' : 'Lãi đã nhận');
-      return '<div class="payment-row interest-row"><div class="payment-main">' +
-        '<span class="payment-amount">' + money(entry.amount) + '</span>' +
-        '<span class="payment-date">' + modeLabel + ' · ' + fmtDate(entry.date) +
-        (entry.note ? ' · ' + esc(entry.note) : '') + '</span></div>' +
-        '<div class="interest-actions">' +
-        '<button class="btn-icon" type="button" data-act="edit-loan-interest" data-id="' + loan.id + '" data-interest-id="' + entry.id + '" aria-label="Sửa lần lãi ' + fmtDate(entry.date) + '">' + icon('pencil', 18) + '</button>' +
-        '<button class="btn-icon btn-icon--danger" type="button" data-act="delete-loan-interest" data-id="' + loan.id + '" data-interest-id="' + entry.id + '" aria-label="Xoá lần lãi ' + fmtDate(entry.date) + '">' + icon('trash', 18) + '</button>' +
-        '</div></div>';
-    }).join('') : '<p class="section-empty">Chưa ghi lãi. Có thể ghi nhiều kỳ: trả lãi hoặc cộng vào gốc.</p>';
-
-    var interestHtml = '<div class="loan-interest">' +
-      '<div class="loan-interest-head"><span class="loan-interest-label">Lãi khoản vay</span>' +
-      '<button class="btn btn--secondary btn--sm" type="button" data-act="add-loan-interest" data-id="' + loan.id + '">' +
-      icon('plus', 16) + 'Ghi lãi</button></div>' +
-      (s.interestTotal
-        ? '<p class="loan-interest-meta">Đã ' + (isBorrow ? 'trả' : 'nhận') + ' lãi ' + money(s.interestPaid) +
-          ' · Lãi cộng gốc ' + money(s.interestCapitalized) + '</p>'
-        : '') +
-      '<div class="payment-list">' + interestRows + '</div></div>';
-
-    body.innerHTML =
-      '<div class="loan-hero"><span class="loan-hero-label">' + (isBorrow ? 'Còn phải trả' : 'Còn phải thu') + '</span>' +
-      '<span class="loan-hero-amount">' + money(s.remaining) + '</span>' +
-      '<p class="loan-hero-sub">Gốc ' + money(loan.amount) +
-      (s.interestCapitalized ? ' · lãi gộp ' + money(s.interestCapitalized) : '') +
-      ' · đã ' + (isBorrow ? 'trả gốc ' : 'thu gốc ') + money(s.paid) + '</p></div>' +
-      '<dl class="detail-facts">' +
-      '<div class="fact"><dt>Ngày vay</dt><dd>' + fmtDate(loan.date) + '</dd></div>' +
-      '<div class="fact"><dt>Hạn trả</dt><dd>' +
-        (loan.dueDate
-          ? fmtDate(loan.dueDate) + (s.closed ? ' · Đã tất toán' : (s.dueState ? ' · ' + esc(s.dueText) : ''))
-          : esc(s.dueText)) +
-        '</dd></div>' +
-      (loan.note ? '<div class="fact"><dt>Ghi chú</dt><dd>' + esc(loan.note) + '</dd></div>' : '') +
-      '<div class="fact"><dt>Người tạo</dt><dd>' + esc(nameOf(loan.createdBy)) + '</dd></div>' +
-      '</dl>' +
-      interestHtml +
-      '<div><p class="block-label">Lịch sử ' + (isBorrow ? 'trả nợ' : 'thu nợ') + '</p>' +
-      '<div class="payment-list">' + payments + '</div></div>';
-
-    actions.innerHTML =
-      (s.closed ? '<span class="req-stamp">' + icon('check', 15) + 'Đã tất toán</span>' : '') +
-      (!s.closed
-        ? '<button class="btn btn--primary btn--block" type="button" data-act="add-loan-payment" data-id="' + loan.id + '">' +
-          icon('check', 17) + (isBorrow ? 'Ghi nhận trả nợ' : 'Ghi nhận thu nợ') + '</button>' +
-          '<div class="detail-actions-row"><button class="btn btn--secondary" type="button" data-act="edit-loan" data-id="' + loan.id + '">Sửa</button>' +
-          '<button class="btn btn--danger" type="button" data-act="delete-loan" data-id="' + loan.id + '">Xoá khoản vay</button></div>'
-        : '<div class="detail-actions-row"><button class="btn btn--secondary" type="button" data-act="edit-loan" data-id="' + loan.id + '">Sửa</button>' +
-          '<button class="btn btn--danger" type="button" data-act="delete-loan" data-id="' + loan.id + '">Xoá khoản vay</button></div>');
-    openDialog($('#loanDetailSheet'), '#loanDetailActions button');
-  }
-
-  function renderLoanTypeSeg() {
-    var wrap = $('#loanTypeSeg');
-    if (!wrap) return;
-    var editing = !!state.editingLoan;
-    wrap.innerHTML = [
-      { id: 'lend', label: 'Cho vay', sub: 'Mình cho người khác vay' },
-      { id: 'borrow', label: 'Đi vay', sub: 'Mình mượn của người khác' }
-    ].map(function (t) {
-      return '<button class="seg-btn loan-type-btn" type="button" data-act="pick-loan-type" data-type="' + t.id + '" aria-pressed="' +
-        (state.loanType === t.id ? 'true' : 'false') + '"' + (editing ? ' disabled' : '') + '>' +
-        '<span class="loan-type-label">' + t.label + '</span><span class="loan-type-sub">' + t.sub + '</span></button>';
-    }).join('');
-  }
-
-  function renderLoanTermSeg() {
-    var wrap = $('#loanTermSeg');
-    if (!wrap) return;
-    wrap.innerHTML = [
-      { id: 'open', label: 'Không kỳ hạn', sub: 'Trả khi thu xếp được' },
-      { id: 'fixed', label: 'Có ngày hẹn', sub: 'Có hạn trả cụ thể' }
-    ].map(function (t) {
-      return '<button class="seg-btn loan-type-btn" type="button" data-act="pick-loan-term" data-term="' + t.id + '" aria-pressed="' +
-        (state.loanTerm === t.id ? 'true' : 'false') + '">' +
-        '<span class="loan-type-label">' + t.label + '</span><span class="loan-type-sub">' + t.sub + '</span></button>';
-    }).join('');
-  }
-
-  function syncLoanTerm() {
-    var open = state.loanTerm === 'open';
-    var dates = $('#loanDates');
-    var wrap = $('#loanDueWrap');
-    var due = $('#loanDue');
-    if (dates) dates.classList.toggle('is-single', open);
-    if (wrap) wrap.hidden = open;
-    if (due) {
-      due.disabled = open;
-      if (open) due.value = '';
-      due.setAttribute('aria-invalid', 'false');
-    }
-    var dueErr = $('#loanDueErr');
-    if (dueErr) {
-      dueErr.hidden = true;
-      dueErr.textContent = '';
-    }
-  }
-
-  function openLoanForm(loan) {
-    var form = $('#loanForm');
-    if (!form) return;
-    var editing = !!loan;
-    state.editingLoan = editing ? loan.id : null;
-    state.loanType = editing ? loan.type : 'lend';
-    state.loanTerm = editing ? (loan.dueDate ? 'fixed' : 'open') : 'open';
-    var hasPayments = editing && loanPaymentsFor(loan.id).length > 0;
-
-    $('#loanTitle').textContent = editing ? 'Sửa khoản vay' : 'Thêm khoản vay';
-    $('#loanSheetSub').textContent = editing
-      ? 'Sửa người, kỳ hạn hoặc ghi chú.'
-      : 'Khoản vay sẽ tự ghi vào sổ thu/chi và tính vào số dư.';
-    $('#loanSubmit').textContent = editing ? 'Lưu thay đổi' : 'Thêm khoản vay';
-    $('#loanPerson').value = editing ? loan.person : '';
-    $('#loanAmount').value = editing ? Number(loan.amount).toLocaleString('de-DE') : '';
-    $('#loanDate').value = dateInputValue(editing ? loan.date : new Date().toISOString());
-    $('#loanDue').value = editing ? (loan.dueDate || '') : '';
-    $('#loanNote').value = editing ? (loan.note || '') : '';
-    $('#loanAmount').disabled = hasPayments;
-    $('#loanDate').disabled = hasPayments;
-    $('#loanAmountErr').hidden = true;
-    $('#loanAmountErr').textContent = '';
-    $('#loanPersonErr').hidden = true;
-    $('#loanPersonErr').textContent = '';
-    $('#loanNotice').innerHTML = hasPayments
-      ? icon('info', 16) + '<span>Đã có lần ' + (loan.type === 'borrow' ? 'trả' : 'thu') + ' nên không sửa được số tiền hoặc ngày vay. Xoá khoản vay rồi tạo lại nếu cần.</span>'
-      : icon('info', 16) + '<span>' + (editing ? 'Số tiền/ngày chỉ sửa được khi chưa có lần trả nào.' : (state.loanType === 'borrow' ? 'Tiền vay sẽ cộng vào số dư.' : 'Tiền cho vay sẽ trừ khỏi số dư.')) + '</span>';
-    renderLoanTypeSeg();
-    renderLoanTermSeg();
-    syncLoanTerm();
-    closeDialog($('#detailSheet'));
-    closeDialog($('#loanDetailSheet'));
-    openDialog($('#loanSheet'), '#loanPerson');
-  }
-
-  function saveLoan() {
-    var loan = state.editingLoan ? findLoan(state.editingLoan) : null;
-    var person = $('#loanPerson').value.trim();
-    var amount = Number(($('#loanAmount').value || '').replace(/[^\d]/g, ''));
-    var date = $('#loanDate').value;
-    var due = $('#loanDue').value;
-    var note = $('#loanNote').value.trim();
-    var checks = [
-      { el: $('#loanPerson'), ok: !!person, message: 'Nhập tên người vay / cho vay.' }
-    ];
-    if (!loan || !$('#loanAmount').disabled) {
-      checks.push({ el: $('#loanAmount'), ok: !!amount, message: 'Nhập số tiền lớn hơn 0.' });
-    }
-    if (!loan || !$('#loanDate').disabled) {
-      checks.push({ el: $('#loanDate'), ok: !!date, message: 'Chọn ngày vay.' });
-    }
-    if (state.loanTerm === 'fixed') {
-      checks.push({ el: $('#loanDue'), ok: !!due, message: 'Chọn hạn trả hoặc chuyển sang không kỳ hạn.' });
-    }
-    if (!validateFields(checks)) return;
-    if (state.loanTerm === 'open') due = '';
-
-    var values = { person: person, dueDate: due, note: note };
-    if (!loan || !$('#loanAmount').disabled) values.amount = amount;
-    if (!loan || !$('#loanDate').disabled) values.date = date;
-
-    runBusy($('#loanSubmit'), 'Đang lưu…', async function () {
-      try {
-        var res = loan
-          ? await api.updateLoan(Object.assign({ id: loan.id }, values))
-          : await api.addLoan(Object.assign({ id: newId(), type: state.loanType }, values));
-        var saved = res && res.loan ? res.loan : null;
-
-        if (saved) {
-          if (loan) {
-            for (var i = 0; i < state.data.loans.length; i++) {
-              if (state.data.loans[i].id === saved.id) state.data.loans[i] = saved;
-            }
-            updateLoanCashLocal(saved);
-            toast('Đã cập nhật khoản vay');
-          } else {
-            state.data.loans.push(saved);
-            addLoanCashLocal(saved);
-            toast('Đã thêm khoản vay');
-          }
-        } else {
-          toast('Khoản vay đã được lưu trước đó');
-        }
-
-        closeDialog($('#loanSheet'));
-        state.version = null;
-        render();
-        if (saved) openLoanDetail(saved.id);
-        refreshData(true);
-      } catch (err) {
-        fail(err);
-      }
-    });
-  }
-
-  function openLoanPaymentForm(id) {
-    var loan = findLoan(id);
-    if (!loan) return;
-    var s = loanStats(loan);
-    if (s.closed) return;
-    state.payingLoan = loan.id;
-    var isBorrow = loan.type === 'borrow';
-
-    $('#loanPayTitle').textContent = isBorrow ? 'Ghi nhận trả nợ' : 'Ghi nhận thu nợ';
-    $('#loanPaySub').textContent = loan.person + ' · còn ' + money(s.remaining);
-    $('#loanPayAmount').value = Number(s.remaining).toLocaleString('de-DE');
-    $('#loanPayDate').value = dateInputValue(new Date().toISOString());
-    $('#loanPayNote').value = '';
-    $('#loanPayAmountErr').hidden = true;
-    $('#loanPayAmountErr').textContent = '';
-    $('#loanPayAmount').setAttribute('aria-invalid', 'false');
-    $('#loanPaySubmit').textContent = isBorrow ? 'Xác nhận trả' : 'Xác nhận thu';
-    closeDialog($('#loanDetailSheet'));
-    openDialog($('#loanPaymentSheet'), '#loanPayAmount');
-  }
-
-  function saveLoanPayment() {
-    var loan = state.payingLoan ? findLoan(state.payingLoan) : null;
-    if (!loan) return;
-    var s = loanStats(loan);
-    var amount = Number(($('#loanPayAmount').value || '').replace(/[^\d]/g, ''));
-    var date = $('#loanPayDate').value;
-    var note = $('#loanPayNote').value.trim();
-
-    if (!validateFields([
-      { el: $('#loanPayAmount'), ok: !!amount && amount <= s.remaining, message: 'Nhập số tiền từ 1 đến ' + money(s.remaining) + '.' },
-      { el: $('#loanPayDate'), ok: !!date, message: 'Chọn ngày ghi nhận.' }
-    ])) return;
-
-    runBusy($('#loanPaySubmit'), 'Đang lưu…', async function () {
-      try {
-        var res = await api.addLoanPayment({ id: newId(), loanId: loan.id, amount: amount, date: date, note: note });
-        var saved = res && res.payment ? res.payment : null;
-        if (saved) {
-          if (!state.data.loanPayments.some(function (p) { return p.id === saved.id; })) {
-            state.data.loanPayments.push(saved);
-          }
-          addPaymentCashLocal(loan, saved);
-          toast(amount >= s.remaining ? 'Đã tất toán khoản vay' : 'Đã ghi nhận ' + (loan.type === 'borrow' ? 'trả nợ' : 'thu nợ'));
-        } else {
-          toast('Lần trả đã được lưu trước đó');
-        }
-        closeDialog($('#loanPaymentSheet'));
-        state.version = null;
-        render();
-        if (saved) openLoanDetail(loan.id);
-        var pending = refreshData(true);
-        if (!saved) pending.then(function () { openLoanDetail(loan.id); });
-      } catch (err) {
-        fail(err);
-      }
-    });
-  }
-
-  function renderLoanInterestModeSeg() {
-    var wrap = $('#loanInterestModeSeg');
-    if (!wrap) return;
-    var loan = state.interestLoan ? findLoan(state.interestLoan) : null;
-    var isBorrow = loan && loan.type === 'borrow';
-    wrap.innerHTML = [
-      { id: 'pay', label: isBorrow ? 'Trả lãi' : 'Thu lãi', sub: 'Ghi vào sổ thu/chi' },
-      { id: 'capitalize', label: 'Cộng vào gốc', sub: 'Tăng số còn phải ' + (isBorrow ? 'trả' : 'thu') }
-    ].map(function (m) {
-      return '<button class="seg-btn loan-type-btn" type="button" data-act="pick-interest-mode" data-mode="' + m.id + '" aria-pressed="' +
-        (state.interestMode === m.id ? 'true' : 'false') + '">' +
-        '<span class="loan-type-label">' + m.label + '</span><span class="loan-type-sub">' + m.sub + '</span></button>';
-    }).join('');
-  }
-
-  function syncLoanInterestNotice() {
-    var loan = state.interestLoan ? findLoan(state.interestLoan) : null;
-    if (!loan) return;
-    var isBorrow = loan.type === 'borrow';
-    var notice = $('#loanInterestNotice');
-    if (!notice) return;
-    var s = loanStats(loan);
-    var reopen = s.closed && state.interestMode === 'capitalize';
-    notice.innerHTML = icon('info', 16) + '<span>' +
-      (state.interestMode === 'capitalize'
-        ? 'Lãi sẽ cộng vào gốc, làm tăng số còn phải ' + (isBorrow ? 'trả' : 'thu') + ' và không tạo giao dịch tiền mặt.'
-        : 'Lãi ' + (isBorrow ? 'trả' : 'thu') + ' theo kỳ được ghi vào sổ thu/chi và không giảm gốc vay.') +
-      (reopen ? ' Khoản đã tất toán; lãi cộng gốc sẽ mở lại khoản vay.' : '') +
-      '</span>';
-    var label = $('#loanInterestDateLabel');
-    if (label) {
-      label.textContent = state.interestMode === 'capitalize'
-        ? 'Ngày ghi nhận lãi'
-        : (isBorrow ? 'Ngày trả lãi' : 'Ngày nhận lãi');
-    }
-  }
-
-  function openLoanInterestForm(id, interestId) {
-    var loan = findLoan(id);
-    if (!loan) return;
-    var entries = loanInterestEntries(loan);
-    var entry = interestId ? entries.filter(function (item) { return item.id === interestId; })[0] : null;
-    if (interestId && !entry) return;
-    state.interestLoan = loan.id;
-    state.interestEntry = entry ? entry.id : null;
-    state.interestMode = entry ? (entry.mode || 'pay') : 'pay';
-    var isBorrow = loan.type === 'borrow';
-    var editing = !!entry;
-
-    $('#loanInterestTitle').textContent = (editing ? 'Sửa lãi ' : 'Ghi lãi ') + (isBorrow ? 'đi vay' : 'cho vay');
-    $('#loanInterestSub').textContent = editing
-      ? 'Cập nhật lần lãi cho ' + loan.person + '.'
-      : 'Ghi một kỳ lãi cho ' + loan.person + '. Có thể ghi nhiều lần.';
-    $('#loanInterestAmount').value = editing ? Number(entry.amount).toLocaleString('de-DE') : '';
-    $('#loanInterestDate').value = editing
-      ? (entry.date || dateInputValue(new Date().toISOString()))
-      : dateInputValue(new Date().toISOString());
-    $('#loanInterestNote').value = editing ? (entry.note || '') : '';
-    $('#loanInterestAmountErr').hidden = true;
-    $('#loanInterestAmountErr').textContent = '';
-    $('#loanInterestDateErr').hidden = true;
-    $('#loanInterestDateErr').textContent = '';
-    $('#loanInterestAmount').setAttribute('aria-invalid', 'false');
-    $('#loanInterestDate').setAttribute('aria-invalid', 'false');
-    $('#loanInterestSubmit').textContent = editing ? 'Lưu thay đổi' : 'Lưu lãi';
-
-    renderLoanInterestModeSeg();
-    syncLoanInterestNotice();
-    closeDialog($('#loanDetailSheet'));
-    openDialog($('#loanInterestSheet'), '#loanInterestAmount');
-  }
-
-  function saveLoanInterest() {
-    var loan = state.interestLoan ? findLoan(state.interestLoan) : null;
-    if (!loan) return;
-    var amount = Number(($('#loanInterestAmount').value || '').replace(/[^\d]/g, ''));
-    var date = $('#loanInterestDate').value;
-    var note = $('#loanInterestNote').value.trim();
-
-    if (!validateFields([
-      { el: $('#loanInterestAmount'), ok: !!amount, message: 'Nhập số lãi lớn hơn 0.' },
-      { el: $('#loanInterestDate'), ok: !!date, message: 'Chọn ngày ghi nhận lãi.' }
-    ])) return;
-
-    var editId = state.interestEntry;
-    var mode = state.interestMode;
-    runBusy($('#loanInterestSubmit'), 'Đang lưu…', async function () {
-      try {
-        await api.saveLoanInterest({
-          loanId: loan.id,
-          id: editId || undefined,
-          amount: amount,
-          date: date,
-          note: note,
-          mode: mode
-        });
-        state.interestLoan = null;
-        state.interestEntry = null;
-        closeDialog($('#loanInterestSheet'));
-        await refreshData(true);
-        openLoanDetail(loan.id);
-        toast(editId
-          ? 'Đã cập nhật lần lãi'
-          : (mode === 'capitalize' ? 'Đã cộng lãi vào gốc' : 'Đã ghi lãi ' + (loan.type === 'borrow' ? 'đi vay' : 'cho vay')));
-      } catch (err) {
-        fail(err);
-      }
-    });
-  }
-
-  function askDeleteLoanInterest(id, interestId) {
-    var loan = findLoan(id);
-    if (!loan) return;
-    var entry = loanInterestEntries(loan).filter(function (item) { return item.id === interestId; })[0];
-    if (!entry) return;
-    var isCapitalize = (entry.mode || 'pay') === 'capitalize';
-    openConfirm({
-      title: 'Xoá lần lãi?',
-      message: isCapitalize
-        ? 'Lãi ' + money(entry.amount) + ' đang cộng vào gốc sẽ bị xoá; số còn lại sẽ tính lại.'
-        : 'Lãi ' + (loan.type === 'borrow' ? 'đã trả ' : 'đã nhận ') + money(entry.amount) +
-          ' sẽ bị xoá khỏi khoản vay và khỏi sổ thu/chi.',
-      confirmLabel: 'Xoá lãi',
-      busyLabel: 'Đang xoá…',
-      onConfirm: async function () {
-        try {
-          await api.deleteLoanInterest(loan.id, entry.id);
-          closeDialog($('#confirmSheet'));
-          closeDialog($('#loanDetailSheet'));
-          await refreshData(true);
-          openLoanDetail(loan.id);
-          toast('Đã xoá lần lãi');
-        } catch (err) {
-          fail(err);
-        }
-      }
-    });
-  }
-
-  function askDeleteLoan(id) {
-    var loan = findLoan(id);
-    if (!loan) return;
-    var s = loanStats(loan);
-    openConfirm({
-      title: 'Xoá khoản vay?',
-      message: '<b>' + esc(loan.person) + '</b> · ' + money(loan.amount) + '. Sẽ xoá luôn ' +
-        (s.payments.length ? s.payments.length + ' lần ' + (loan.type === 'borrow' ? 'trả' : 'thu') + ', ' : '') +
-        (s.interests.length ? s.interests.length + ' lần lãi và ' : '') +
-        'các khoản tiền đã ghi trong sổ. Số dư sẽ tính lại.',
-      confirmLabel: 'Xoá khoản vay',
-      busyLabel: 'Đang xoá…',
-      onConfirm: async function () {
-        try {
-          var cashIds = [loan.cashId]
-            .concat(s.payments.map(function (p) { return p.cashId; }))
-            .concat(s.interests.map(function (entry) { return entry.cashId; }))
-            .filter(function (id) { return !!id; });
-          await api.deleteLoan(loan.id);
-          state.data.loans = state.data.loans.filter(function (l) { return l.id !== loan.id; });
-          state.data.loanPayments = state.data.loanPayments.filter(function (p) { return p.loanId !== loan.id; });
-          removeCashLocal(cashIds);
-          closeDialog($('#confirmSheet'));
-          closeDialog($('#loanDetailSheet'));
-          state.version = null;
-          render();
-          refreshData(true);
-          toast('Đã xoá khoản vay');
-        } catch (err) {
-          fail(err);
-        }
-      }
-    });
-  }
-
-  function askDeleteLoanPayment(id) {
-    var payment = state.data.loanPayments.filter(function (p) { return p.id === id; })[0];
-    if (!payment) return;
-    var loan = findLoan(payment.loanId);
-    if (!loan) return;
-    openConfirm({
-      title: 'Xoá lần ' + (loan.type === 'borrow' ? 'trả' : 'thu') + '?',
-      message: money(payment.amount) + ' · ' + fmtDate(payment.date) + '. Khoản tiền tương ứng trong sổ cũng bị xoá.',
-      confirmLabel: 'Xoá',
-      busyLabel: 'Đang xoá…',
-      onConfirm: async function () {
-        try {
-          await api.deleteLoanPayment(payment.id);
-          state.data.loanPayments = state.data.loanPayments.filter(function (p) { return p.id !== payment.id; });
-          removeCashLocal([payment.cashId]);
-          closeDialog($('#confirmSheet'));
-          closeDialog($('#loanDetailSheet'));
-          state.version = null;
-          render();
-          openLoanDetail(loan.id);
-          refreshData(true);
-          toast('Đã xoá lần ' + (loan.type === 'borrow' ? 'trả' : 'thu'));
-        } catch (err) {
-          fail(err);
-        }
-      }
-    });
-  }
-
-  /* ============================ REPORT =========================== */
+                                              /* ============================ REPORT =========================== */
 
   function currentMonthKey() {
     return monthKey(new Date().toISOString());
@@ -6684,86 +5857,7 @@ import * as api from './api.js';
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
   }
 
-  function monthBounds(key) {
-    var parts = String(key).split('-');
-    var y = Number(parts[0]);
-    var m = Number(parts[1]);
-    return { start: new Date(y, m - 1, 1), end: new Date(y, m, 0, 23, 59, 59, 999) };
-  }
-
-  function monthTotals(key) {
-    if (summaryOk() && state.summary.month === key && state.summary.report) {
-      var r = state.summary.report;
-      return {
-        key: key, realIn: r.realIn, otherIn: r.otherIn, spend: r.spend, debt: r.debt,
-        countIn: r.countIn, countOut: r.countOut,
-        incomeBy: r.incomeBy || {}, spendBy: r.spendBy || {}, flows: r.flows
-      };
-    }
-    var incomes = state.data.incomes.filter(function (i) { return monthKey(i.date) === key; });
-    var expenses = state.data.expenses.filter(function (e) {
-      return e.status === 'purchased' && monthKey(e.purchasedAt) === key;
-    });
-    var realIncome = incomes.filter(isRealIncome);
-    var otherIncome = incomes.filter(isOtherIncome);
-    var spend = expenses.filter(function (e) { return isConsumptionExpense(e) && !isRefundedChildSpend(e); });
-    var debt = expenses.filter(isDebtExpense);
-    var incomeBy = {};
-    var spendBy = {};
-    var flows = { collect: 0, borrow: 0, refund: 0, lend: 0, repay: 0, interestIn: 0, interestOut: 0 };
-
-    realIncome.forEach(function (i) {
-      var id = i.category || 'other_income';
-      incomeBy[id] = (incomeBy[id] || 0) + i.amount;
-    });
-    spend.forEach(function (e) {
-      var id = e.category || 'other';
-      spendBy[id] = (spendBy[id] || 0) + e.amount;
-    });
-    incomes.forEach(function (i) {
-      if (i.category === 'loan_interest') flows.interestIn += i.amount;
-      else if (i.category === 'child_refund') flows.refund += i.amount;
-      else if (flows[i.category] !== undefined) flows[i.category] += i.amount;
-    });
-    expenses.forEach(function (e) {
-      if (e.category === 'loan_interest') flows.interestOut += e.amount;
-      else if (flows[e.category] !== undefined) flows[e.category] += e.amount;
-    });
-
-    return {
-      key: key,
-      realIn: realIncome.reduce(function (s, i) { return s + i.amount; }, 0),
-      otherIn: otherIncome.reduce(function (s, i) { return s + i.amount; }, 0),
-      spend: spend.reduce(function (s, e) { return s + e.amount; }, 0),
-      debt: debt.reduce(function (s, e) { return s + e.amount; }, 0),
-      countIn: realIncome.length,
-      countOut: spend.length,
-      incomeBy: incomeBy,
-      spendBy: spendBy,
-      flows: flows
-    };
-  }
-
-  function endBalance(key) {
-    if (summaryOk() && state.summary.month === key && typeof state.summary.endBalance === 'number') {
-      return state.summary.endBalance;
-    }
-    var bounds = monthBounds(key);
-    var totalIn = state.data.incomes.reduce(function (s, i) {
-      var d = toDate(i.date);
-      return d && d <= bounds.end ? s + i.amount : s;
-    }, 0);
-    var totalOut = state.data.expenses.reduce(function (s, e) {
-      if (e.status !== 'purchased') return s;
-      var deductDay = e.paymentMethod === 'credit' ? e.cardPaidAt : e.purchasedAt;
-      if (!deductDay) return s;
-      var d = toDate(deductDay);
-      return d && d <= bounds.end ? s + e.amount : s;
-    }, 0);
-    return totalIn - totalOut;
-  }
-
-  function shortMoney(n) {
+        function shortMoney(n) {
     var v = Math.round(Math.abs(Number(n) || 0));
     if (v >= 1000000000) return (v / 1000000000).toFixed(v >= 10000000000 ? 0 : 1).replace('.', ',') + ' tỷ';
     if (v >= 1000000) return (v / 1000000).toFixed(v >= 10000000 ? 0 : 1).replace('.', ',') + ' tr';
@@ -6771,49 +5865,7 @@ import * as api from './api.js';
     return String(v);
   }
 
-  function deltaText(current, prev) {
-    if (!prev) return current ? 'mới' : '—';
-    var pct = Math.round((current - prev) / prev * 100);
-    return (pct > 0 ? '+' : '') + pct + '%';
-  }
-
-  function compareColor(current, prev, lowerIsGood) {
-    if (current === prev) return 'is-neutral';
-    return ((lowerIsGood ? current < prev : current > prev) ? 'is-income' : 'is-expense');
-  }
-
-  function breakdownRows(map, kind) {
-    return Object.keys(map).map(function (id) {
-      var meta = categoryMeta(id, kind);
-      return { id: id, label: meta.label, color: meta.color, value: map[id] };
-    }).filter(function (r) { return r.value > 0; })
-      .sort(function (a, b) { return b.value - a.value; });
-  }
-
-  function breakdownCard(title, rows, total, emptyText) {
-    var body;
-    if (!rows.length) {
-      body = '<p class="section-empty">' + esc(emptyText) + '</p>';
-    } else {
-      body = '<div class="report-breakdown">' + rows.map(function (r) {
-        var pct = total ? Math.round(r.value / total * 100) : 0;
-        return '<div class="report-break-row"><div class="report-break-head">' +
-          '<span class="report-break-name"><span class="cat-dot" style="background:' + r.color + '"></span>' + esc(r.label) + '</span>' +
-          '<span class="report-break-value">' + money(r.value) + ' <small>' + pct + '%</small></span></div>' +
-          '<div class="report-break-bar"><span style="width:' + pct + '%;background:' + r.color + '"></span></div></div>';
-      }).join('') + '</div>';
-    }
-    return '<div class="card card-pad report-card"><div class="report-card-head"><h3 class="report-card-title">' + esc(title) + '</h3>' +
-      '<span class="report-card-total">' + money(total) + '</span></div>' + body + '</div>';
-  }
-
-  function budgetMap() {
-    var map = {};
-    state.data.budgets.forEach(function (b) { map[b.category] = b.amount; });
-    return map;
-  }
-
-  function budgetSpent(key) {
+            function budgetSpent(key) {
     if (summaryOk() && state.summary.month === key && state.summary.report) {
       return Object.assign({}, state.summary.report.spendBy || {});
     }
@@ -6825,393 +5877,11 @@ import * as api from './api.js';
     return spent;
   }
 
-  function budgetSection(key) {
-    var map = budgetMap();
-    var categories = Object.keys(map).filter(function (c) { return map[c] > 0; });
-    var head = '<div class="section-head"><h2 class="section-title">Ngân sách tháng</h2>' +
-      '<button class="section-link" type="button" data-act="edit-budgets">' + (categories.length ? 'Sửa' : 'Đặt ngân sách') + '</button></div>';
+              /* =========================== BUDGETS ========================== */
 
-    if (!categories.length) {
-      return '<div class="section">' + head +
-        '<div class="card card-pad"><p class="section-empty">Chưa đặt ngân sách. Đặt hạn mức cho Ăn uống, Đi lại… để biết tháng này đã dùng bao nhiêu.</p></div></div>';
-    }
+      /* ============================ CSV ============================= */
 
-    var spent = budgetSpent(key);
-    var totalLimit = 0;
-    var totalSpent = 0;
-    var rows = categories.map(function (cat) {
-      var limit = map[cat];
-      var used = spent[cat] || 0;
-      totalLimit += limit;
-      totalSpent += used;
-      return { cat: cat, limit: limit, used: used, ratio: limit ? used / limit : 0 };
-    }).sort(function (a, b) { return b.ratio - a.ratio; });
-
-    var html = '<div class="section">' + head + '<div class="card card-pad budget-list">' +
-      '<div class="budget-total-row"><span>Tổng đã dùng</span><b>' + money(totalSpent) + ' / ' + money(totalLimit) + '</b></div>';
-    rows.forEach(function (r) {
-      var meta = categoryMeta(r.cat, 'expenses');
-      var pct = Math.round(r.ratio * 100);
-      var cls = pct >= 100 ? ' is-over' : (pct >= 80 ? ' is-warn' : '');
-      html += '<div class="budget-row"><div class="budget-row-head">' +
-        '<span class="budget-row-name"><span class="cat-dot" style="background:' + meta.color + '"></span>' + esc(meta.label) + '</span>' +
-        '<span class="budget-row-value' + cls + '">' + money(r.used) + ' / ' + money(r.limit) + '</span></div>' +
-        '<div class="budget-bar"><span class="budget-fill' + cls + '" style="width:' + Math.min(100, pct) + '%"></span></div>' +
-        '<span class="budget-pct' + cls + '">' + pct + '%</span></div>';
-    });
-    html += '</div></div>';
-    return html;
-  }
-
-  function trendCard(key) {
-    var months = [];
-    for (var i = 5; i >= 0; i--) months.push(shiftMonth(key, -i));
-    var data = months.map(function (m) {
-      var st = summaryOk() && state.summary.month === key && state.summary.trend
-        ? state.summary.trend.filter(function (x) { return x.key === m; })[0] : null;
-      if (st) return { key: m, income: st.income, spend: st.spend };
-      var t = monthTotals(m);
-      return { key: m, income: t.realIn, spend: t.spend };
-    });
-    var max = 1;
-    data.forEach(function (d) { max = Math.max(max, d.income, d.spend); });
-
-    var rows = data.map(function (d) {
-      var parts = d.key.split('-');
-      var label = 'T' + Number(parts[1]) + '/' + parts[0].slice(2);
-      return '<div class="trend-row"><span class="trend-label">' + label + '</span>' +
-        '<div class="trend-bars">' +
-        (d.income ? '<span class="trend-bar is-in" style="width:' + Math.max(2, Math.round(d.income / max * 100)) + '%"></span>' : '') +
-        (d.spend ? '<span class="trend-bar is-out" style="width:' + Math.max(2, Math.round(d.spend / max * 100)) + '%"></span>' : '') +
-        '</div><span class="trend-values">' + (d.income ? '<b class="is-income">' + shortMoney(d.income) + '</b>' : '') +
-        (d.spend ? '<b class="is-expense">' + shortMoney(d.spend) + '</b>' : '') + '</span></div>';
-    }).join('');
-
-    return '<div class="section"><div class="section-head"><h2 class="section-title">Xu hướng 6 tháng</h2>' +
-      '<span class="chart-period">Thu nhập thực · Chi tiêu</span></div>' +
-      '<div class="card card-pad trend-card"><div class="trend-legend">' +
-      '<span><i class="trend-key is-in"></i>Thu nhập</span><span><i class="trend-key is-out"></i>Chi tiêu</span></div>' +
-      rows + '</div></div>';
-  }
-
-  function perPersonCard(key) {
-    var rows = state.members.map(function (m) {
-      var income = state.data.incomes.filter(function (i) {
-        return i.member === m.id && isRealIncome(i) && monthKey(i.date) === key;
-      }).reduce(function (s, i) { return s + i.amount; }, 0);
-      var spent = state.data.expenses.filter(function (e) {
-        return e.requester === m.id && e.status === 'purchased' && isConsumptionExpense(e) && !isRefundedChildSpend(e) && monthKey(e.purchasedAt) === key;
-      }).reduce(function (s, e) { return s + e.amount; }, 0);
-      var sp = summaryOk() && state.summary.month === key && state.summary.perPerson ? state.summary.perPerson[m.id] : null;
-      if (sp) { income = sp.income; spent = sp.spent; }
-      return '<div class="person-report-row">' + avatar(m.id, 'avatar--sm') +
-        '<div class="person-text"><p class="person-name">' + esc(m.name || 'Thành viên') + '</p>' +
-        '<p class="person-role">Thu nhập · chi tiêu</p></div>' +
-        '<div class="person-report-values"><span class="is-income">+' + money(income) + '</span>' +
-        '<span class="is-expense">−' + money(spent) + '</span></div></div>';
-    }).join('');
-    return '<div class="section"><div class="section-head"><h2 class="section-title">Theo người</h2></div>' +
-      '<div class="card card-pad">' + rows +
-      '<p class="section-foot">Chi tiêu tính theo người gửi yêu cầu, không phải người trả tiền.</p></div></div>';
-  }
-
-  function loanReportCard() {
-    var totals = loanTotals();
-    if (!totals.count) return '';
-    return '<div class="section"><div class="section-head"><h2 class="section-title">Vay &amp; nợ hiện tại</h2>' +
-      '<button class="section-link" type="button" data-act="nav" data-view="loans">Mở sổ vay</button></div>' +
-      '<div class="card card-pad loan-summary-card">' +
-      '<div class="loan-summary-row"><span>Cho vay còn thu</span><b class="is-income">' + money(totals.receivable) + '</b></div>' +
-      '<div class="loan-summary-row"><span>Đi vay còn trả</span><b class="is-expense">' + money(totals.payable) + '</b></div>' +
-      (totals.overdue ? '<div class="loan-summary-row"><span>Quá hạn</span><b class="is-expense">' + totals.overdue + ' khoản</b></div>' : '') +
-      '</div></div>';
-  }
-
-  function assetReportCard() {
-    if (!state.data.assets.length) return '';
-    var m = assetMetrics();
-    var key = state.reportMonth;
-    var trades = state.data.assetTrades.filter(function (t) {
-      return t.status === 'done' && monthKey(t.date) === key;
-    });
-    var bought = trades.filter(function (t) { return t.kind === 'buy' && t.source === 'fund'; }).reduce(function (s, t) { return s + (Number(t.quantity) || 0) * (Number(t.price) || 0) + (Number(t.fee) || 0); }, 0);
-    var sold = trades.filter(function (t) { return t.kind === 'sell' && t.source === 'fund'; }).reduce(function (s, t) { return s + (Number(t.quantity) || 0) * (Number(t.price) || 0) - (Number(t.fee) || 0); }, 0);
-    if (summaryOk() && state.summary.month === key && state.summary.assets) {
-      bought = state.summary.assets.boughtMonth || 0;
-      sold = state.summary.assets.soldMonth || 0;
-    }
-    return '<div class="section"><div class="section-head"><h2 class="section-title">Tài sản &amp; đầu tư</h2>' +
-      '<button class="section-link" type="button" data-act="nav" data-view="assets">Mở tài sản</button></div>' +
-      '<div class="card card-pad asset-report-card">' +
-      '<div class="report-card-head"><span>Tài sản ròng hiện tại</span><b data-asset-amount data-value="' + m.netWorth + '" data-format="signed">' + assetValueHtml(m.netWorth, 'signed') + '</b></div>' +
-      '<div class="report-compare-row"><span>Giá trị tài sản</span><b data-asset-amount data-value="' + m.totalValue + '">' + assetValueHtml(m.totalValue) + '</b><em class="' + (m.unrealized >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + m.unrealized + '" data-format="signed">' + assetSignedText(m.unrealized) + '</em><em> chưa thực hiện</em></div>' +
-      '<div class="report-compare-row"><span>Lãi đã thực hiện</span><b data-asset-amount data-value="' + m.realized + '" data-format="signed">' + assetValueHtml(m.realized, 'signed') + '</b><em>từ bán tài sản</em></div>' +
-      '<div class="report-compare-row"><span>Mua / bán trong tháng</span><b><span data-asset-amount data-value="' + (-bought) + '" data-format="signed">' + assetValueHtml(-bought, 'signed') + '</span> / <span data-asset-amount data-value="' + sold + '">' + assetValueHtml(sold) + '</span></b><em class="' + (sold - bought >= 0 ? 'is-income' : 'is-expense') + '" data-asset-amount data-value="' + (sold - bought) + '" data-format="signed">' + assetValueHtml(sold - bought, 'signed') + '</em><em> dòng tiền</em></div>' +
-      '</div></div>';
-  }
-
-  function renderReport() {
-    var current = currentMonthKey();
-    var key = /^\d{4}-\d{2}$/.test(state.reportMonth || '') ? state.reportMonth : current;
-    state.reportMonth = key;
-    var t = monthTotals(key);
-    var prev = monthTotals(shiftMonth(key, -1));
-    var endBal = endBalance(key);
-    var prevEnd = endBalance(shiftMonth(key, -1));
-    var diff = t.realIn - t.spend;
-    var prevDiff = prev.realIn - prev.spend;
-
-    var html = pageHead('Báo cáo', 'Tháng ' + Number(key.split('-')[1]) + '/' + key.split('-')[0] +
-      ' · số dư cuối tháng <span data-balance-amount data-value="' + endBal + '" data-format="signed">' +
-      balanceValueHtml(endBal, 'signed') + '</span>',
-      '<button class="btn btn--secondary" type="button" data-act="open-export">' + icon('download', 17) + 'Xuất CSV</button>');
-
-    html += '<div class="report-month card"><button class="btn-icon" type="button" data-act="report-prev" aria-label="Tháng trước">' +
-      icon('arrowLeft', 20) + '</button>' +
-      '<div class="report-month-copy"><span>Kỳ báo cáo</span><b>Tháng ' + Number(key.split('-')[1]) + '/' + key.split('-')[0] + '</b></div>' +
-      '<button class="btn-icon" type="button" data-act="report-next" aria-label="Tháng sau"' + (key >= current ? ' disabled' : '') + '>' +
-      icon('arrowRight', 20) + '</button>' +
-      (key !== current ? '<button class="btn btn--ghost btn--sm" type="button" data-act="report-current">Tháng này</button>' : '') +
-      '</div>';
-
-    html += '<div class="stat-row stat-row--report">' +
-      '<article class="stat-card"><span class="stat-label">Thu nhập thực</span>' +
-      '<span class="stat-value is-income">' + money(t.realIn) + '</span>' +
-      '<span class="stat-sub">' + t.countIn + ' khoản' + (t.otherIn ? ' · vào khác ' + money(t.otherIn) : '') + '</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Chi tiêu</span>' +
-      '<span class="stat-value is-expense">' + money(t.spend) + '</span>' +
-      '<span class="stat-sub">' + t.countOut + ' khoản' + (t.debt ? ' · nợ ' + money(t.debt) : '') + '</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Chênh lệch</span>' +
-      '<span class="stat-value ' + (diff < 0 ? 'is-expense' : 'is-income') + '">' + signedMoney(diff) + '</span>' +
-      '<span class="stat-sub">Thu nhập thực − chi tiêu</span></article>' +
-      '<article class="stat-card"><span class="stat-label">Số dư cuối tháng' + balanceEyeButton('balance-eye--stat') + '</span>' +
-      '<span class="stat-value' + (state.amountsVisible ? '' : ' is-masked') + '" data-balance-amount data-value="' + endBal + '" data-format="signed">' +
-      balanceValueHtml(endBal, 'signed') + '</span>' +
-      '<span class="stat-sub">So cuối tháng trước ' + deltaText(endBal, prevEnd) + '</span></article>' +
-      '</div>';
-
-    html += '<div class="card card-pad report-compare">' +
-      '<div class="report-compare-row"><span>Thu nhập</span><b>' + money(prev.realIn) + ' → ' + money(t.realIn) + '</b><em class="' +
-        (t.realIn >= prev.realIn ? 'is-income' : 'is-expense') + '">' + deltaText(t.realIn, prev.realIn) + '</em></div>' +
-      '<div class="report-compare-row"><span>Chi tiêu</span><b>' + money(prev.spend) + ' → ' + money(t.spend) + '</b><em class="' +
-        compareColor(t.spend, prev.spend, true) + '">' + deltaText(t.spend, prev.spend) + '</em></div>' +
-      '<div class="report-compare-row"><span>Chênh lệch</span><b>' + signedMoney(prevDiff) + ' → ' + signedMoney(diff) + '</b><em class="' +
-        (diff >= prevDiff ? 'is-income' : 'is-expense') + '">' + deltaText(diff, prevDiff) + '</em></div>' +
-      '</div>';
-
-    html += '<div class="report-grid">' +
-      breakdownCard('Thu nhập theo nhóm', breakdownRows(t.incomeBy, 'income'), t.realIn, 'Chưa có thu nhập thực trong tháng.') +
-      breakdownCard('Chi tiêu theo nhóm', breakdownRows(t.spendBy, 'expenses'), t.spend, 'Chưa có chi tiêu trong tháng.') +
-      '</div>';
-
-    var flowRows = [
-      { label: 'Thu nợ', value: t.flows.collect, kind: 'in' },
-      { label: 'Đi vay', value: t.flows.borrow, kind: 'in' },
-      { label: 'Hoàn tiền', value: t.flows.refund, kind: 'in' },
-      { label: 'Cho vay', value: t.flows.lend, kind: 'out' },
-      { label: 'Trả nợ', value: t.flows.repay, kind: 'out' },
-      { label: 'Lãi cho vay', value: t.flows.interestIn, kind: 'in' },
-      { label: 'Lãi đi vay', value: t.flows.interestOut, kind: 'out' }
-    ].filter(function (r) { return r.value > 0; });
-    var flowTotal = flowRows.reduce(function (s, r) { return s + r.value; }, 0);
-    html += '<div class="card card-pad report-card"><div class="report-card-head"><h3 class="report-card-title">Dòng tiền vay &amp; khác</h3>' +
-      '<span class="report-card-total">Tổng phát sinh ' + money(flowTotal) + '</span></div>' +
-      (flowRows.length
-        ? '<div class="flow-list">' + flowRows.map(function (r) {
-            return '<div class="flow-row"><span>' + esc(r.label) + '</span><b class="' +
-              (r.kind === 'in' ? 'is-income' : 'is-expense') + '">' + (r.kind === 'in' ? '+' : '−') + money(r.value) + '</b></div>';
-          }).join('') + '</div>'
-        : '<p class="section-empty">Không có phát sinh vay, trả nợ, lãi hoặc hoàn tiền.</p>') +
-      '</div>';
-
-    html += budgetSection(key);
-    html += trendCard(key);
-    html += perPersonCard(key);
-    html += loanReportCard();
-    html += assetReportCard();
-    html += childReportCard();
-    return html;
-  }
-
-  /* =========================== BUDGETS ========================== */
-
-  function openBudgetForm() {
-    var wrap = $('#budgetRows');
-    if (!wrap) return;
-    var map = budgetMap();
-    wrap.innerHTML = EXPENSE_CATEGORIES.filter(function (c) { return c.group === 'spend'; }).map(function (c) {
-      return '<label class="budget-edit-row"><span class="budget-edit-name">' +
-        '<span class="cat-dot" style="background:' + c.color + '"></span>' + esc(c.label) + '</span>' +
-        '<span class="budget-input-wrap"><input class="input budget-input" data-cat="' + c.id + '" inputmode="numeric" autocomplete="off" ' +
-        'value="' + (map[c.id] ? Number(map[c.id]).toLocaleString('vi-VN') : '') + '" placeholder="0"><span class="amount-unit" aria-hidden="true">₫</span></span></label>';
-    }).join('');
-    openDialog($('#budgetSheet'), '[data-close]');
-  }
-
-  function saveBudgetsFromForm() {
-    var list = $$('#budgetRows .budget-input').map(function (el) {
-      var amount = Number((el.value || '').replace(/[^\d]/g, ''));
-      return { category: el.getAttribute('data-cat'), amount: amount };
-    }).filter(function (b) { return b.amount > 0; });
-
-    runBusy($('#budgetSubmit'), 'Đang lưu…', async function () {
-      try {
-        var res = await api.saveBudgets(list);
-        state.data.budgets = res.budgets || [];
-        state.version = api.currentVersion() || state.version;
-        closeDialog($('#budgetSheet'));
-        render();
-        toast('Đã lưu ngân sách');
-      } catch (err) {
-        fail(err);
-      }
-    });
-  }
-
-  /* ============================ CSV ============================= */
-
-  function csvCell(value) {
-    var s = String(value == null ? '' : value);
-    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
-    return '"' + s.replace(/"/g, '""') + '"';
-  }
-
-  function downloadCsv(filename, header, rows) {
-    var lines = [header.map(csvCell).join(',')];
-    rows.forEach(function (row) { lines.push(row.map(csvCell).join(',')); });
-    var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-  }
-
-  function statusLabel(status) {
-    return STATUS[status] ? STATUS[status].label : status;
-  }
-
-  function exportIncomes() {
-    var header = ['Ngày', 'Số tiền', 'Người', 'Nhóm', 'Ghi chú', 'Từ sổ vay'];
-    var rows = state.data.incomes.slice().sort(function (a, b) { return atTime(b.date) - atTime(a.date); })
-      .map(function (i) {
-        return [
-          i.date, i.amount, nameOf(i.member), categoryLabel(i.category || 'other_income', 'income'),
-          i.note || '', i.loanId ? 'Có' : ''
-        ];
-      });
-    downloadCsv('so-chi-tieu-thu-nhap-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
-    closeDialog($('#exportSheet'));
-    toast('Đã tải file thu nhập');
-  }
-
-  async function exportExpenses() {
-    var header = ['Tạo lúc', 'Mua lúc', 'Tên', 'Số tiền', 'Nhóm', 'Lý do', 'Người gửi', 'Trạng thái',
-      'Chi gấp', 'Xác nhận gấp', 'Ghi chú gấp', 'Lý do từ chối', 'Lý do huỷ', 'Từ sổ vay'];
-    var allRows;
-    try {
-      allRows = await api.queryAllExpenses();
-    } catch (err) { fail(err); return; }
-    var rows = allRows.slice().sort(function (a, b) { return atTime(b.created) - atTime(a.created); })
-      .map(function (e) {
-        var ack = e.urgentAck === 'ok' ? 'Đã xác nhận' : (e.urgentAck === 'no' ? 'Phản đối' : (e.urgent ? 'Chờ xác nhận' : ''));
-        return [
-          e.created, e.purchasedAt, e.title, e.amount, categoryLabel(e.category || 'other', 'expenses'),
-          e.reason, nameOf(e.requester), statusLabel(e.status), e.urgent ? 'Có' : '', ack,
-          e.urgentAckNote || '', e.rejectNote || '', e.cancelReason || '', e.loanId ? 'Có' : ''
-        ];
-      });
-    downloadCsv('so-chi-tieu-chi-tieu-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
-    closeDialog($('#exportSheet'));
-    toast('Đã tải file chi tiêu');
-  }
-
-  function exportLoans() {
-    var header = ['Loại bản ghi', 'Chiều', 'Người', 'Số tiền', 'Ngày', 'Hạn trả', 'Ghi chú',
-      'Đã trả/thu', 'Còn lại', 'Lãi đã trả/nhận', 'Lãi cộng gốc', 'Tổng gốc + lãi gộp', 'Trạng thái'];
-    var rows = [];
-    state.data.loans.forEach(function (loan) {
-      var s = loanStats(loan);
-      rows.push([
-        'Khoản vay', loan.type === 'borrow' ? 'Đi vay' : 'Cho vay', loan.person, loan.amount,
-        loan.date, loan.dueDate || 'Không kỳ hạn', loan.note || '', s.paid, s.remaining,
-        s.interestPaid, s.interestCapitalized, s.principal,
-        s.closed ? 'Đã tất toán' : 'Đang mở'
-      ]);
-      s.payments.slice().reverse().forEach(function (p) {
-        rows.push([
-          'Thanh toán', loan.type === 'borrow' ? 'Trả nợ' : 'Thu nợ', loan.person, p.amount,
-          p.date, '', p.note || '', '', '', '', '', '', ''
-        ]);
-      });
-      s.interests.slice().reverse().forEach(function (entry) {
-        rows.push([
-          'Lần lãi', (entry.mode || 'pay') === 'capitalize' ? 'Cộng vào gốc' : (loan.type === 'borrow' ? 'Trả lãi' : 'Thu lãi'),
-          loan.person, entry.amount, entry.date, '', entry.note || '', '', '', '', '', '', ''
-        ]);
-      });
-    });
-    downloadCsv('so-chi-tieu-vay-no-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
-    closeDialog($('#exportSheet'));
-    toast('Đã tải file vay nợ');
-  }
-
-  function exportAssets() {
-    var header = ['Tên', 'Loại', 'Mã', 'Người đứng tên', 'Đơn vị', 'Số lượng', 'Giá hiện tại',
-      'Giá trị hiện tại', 'Giá vốn còn lại', 'Lãi chưa thực hiện', 'Lãi đã thực hiện', 'Nơi giữ', 'Trạng thái'];
-    var rows = state.data.assets.map(function (a) {
-      return [a.name, assetTypeMeta(a.type).label, a.symbol || '', a.owner || '', a.unit, a.quantity,
-        a.price, assetValue(a), a.cost, assetUnrealized(a), a.realized || 0, a.place || '',
-        a.quantity > 0 ? 'Đang giữ' : 'Đã đóng'];
-    });
-    downloadCsv('so-chi-tieu-tai-san-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
-    closeDialog($('#exportSheet'));
-    toast('Đã tải file tài sản');
-  }
-
-  function exportAssetTrades() {
-    var header = ['Tài sản', 'Loại giao dịch', 'Số lượng', 'Đơn giá', 'Phí', 'Ngày', 'Nguồn tiền',
-      'Người thực hiện', 'Trạng thái', 'Lãi/lỗ đã thực hiện', 'Ghi chú'];
-    var rows = state.data.assetTrades.map(function (t) {
-      var asset = findAsset(t.assetId);
-      return [asset ? asset.name : '', assetTradeLabel(t.kind), t.quantity, t.price, t.fee || 0, t.date,
-        t.source === 'fund' ? 'Quỹ chung' : 'Ngoài sổ', nameOf(t.createdBy), (ASSET_TRADE_LABELS[t.status] || {}).label || t.status,
-        t.realized || 0, t.note || ''];
-    });
-    downloadCsv('so-chi-tieu-giao-dich-tai-san-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
-    closeDialog($('#exportSheet'));
-    toast('Đã tải file giao dịch tài sản');
-  }
-
-  function exportAllowances() {
-    var header = ['Con', 'Khoản hạn mức', 'Số tiền', 'Đã dùng', 'Còn lại', 'Hạn sử dụng', 'Trạng thái'];
-    var today = new Date().setHours(0, 0, 0, 0);
-    var rows = state.data.allowances.map(function (a) {
-      var child = findChild(a.childId);
-      var expired = a.expiresAt && toDate(a.expiresAt) && toDate(a.expiresAt).getTime() < today;
-      return [child ? child.name : '', a.label, a.amount, a.used, Math.max(0, a.amount - a.used),
-        a.expiresAt || 'Không thời hạn', expired ? 'Hết hạn' : 'Đang hiệu lực'];
-    });
-    downloadCsv('so-chi-tieu-han-muc-con-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
-    closeDialog($('#exportSheet'));
-    toast('Đã tải file hạn mức');
-  }
-
-  function exportContributions() {
-    var header = ['Con', 'Số tiền', 'Ngày', 'Ghi chú', 'Trạng thái'];
-    var rows = state.data.contributions.map(function (c) {
-      var child = findChild(c.childId);
-      return [child ? child.name : '', c.amount, c.date, c.note || '', c.status === 'received' ? 'Đã nhận' : 'Chờ xác nhận'];
-    });
-    downloadCsv('so-chi-tieu-dong-gop-con-' + dateInputValue(new Date().toISOString()) + '.csv', header, rows);
-    closeDialog($('#exportSheet'));
-    toast('Đã tải file đóng góp');
-  }
-
-  function openExportSheet() {
+                      function openExportSheet() {
     openDialog($('#exportSheet'), '#exportBody .menu-row');
   }
 
