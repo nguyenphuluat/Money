@@ -1045,6 +1045,16 @@ export class FamilyDB {
   // ---- Cache chuỗi JSON của các action chỉ đọc ----
   // Khoá gồm version + token + tham số. Dữ liệu đổi -> version đổi -> bản cũ
   // tự hết hiệu lực (không cần xoá tay), nên không sợ trả dữ liệu cũ.
+  // Khoa cache summary ben vung trong bang cache (SQL): song duoc qua
+  // hibernation cua DO, khac voi _textCache chi nam tren RAM.
+  summarySqlKey(body, version) {
+    try {
+      const payload = this.backend.verifyToken(body && body.token);
+      if (!payload || !payload.id) return '';
+      return 'sum|' + payload.id + '|' + String(version) + '|' + String((body && body.month) || '') + '|' + bangkokDay(new Date());
+    } catch (e) { return ''; }
+  }
+
   readCacheKey(action, body, version) {
     if (action !== 'summary' && action !== 'pageList' && action !== 'queryList') return '';
     if (!body || !body.token) return '';
@@ -1260,18 +1270,14 @@ export class FamilyDB {
   todoExpenses(meId) {
     const me = String(meId || '');
     const URGENT_TRUE = "(CAST(urgent AS REAL) = 1 OR lower(CAST(urgent AS TEXT)) = 'true')";
-    const queries = [
-      ["SELECT * FROM expenses WHERE status = 'pending' AND COALESCE(requester, '') <> ? AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.owner_type = 'expense' AND a.kind = 'main' AND a.owner_id = expenses.id AND a.member_id = ? AND a.state = 1) ORDER BY created DESC, seq DESC", [me, me]],
-      ["SELECT * FROM expenses WHERE status = 'approved' ORDER BY created DESC, seq DESC", []],
-      ["SELECT * FROM expenses WHERE status = 'purchased' AND " + URGENT_TRUE + " AND COALESCE(urgentAck, '') = '' AND COALESCE(urgentBy, '') <> '' AND COALESCE(urgentBy, '') <> ? ORDER BY created DESC, seq DESC", [me]]
-    ];
-    let rows = [];
-    for (const pair of queries) {
-      const part = this.sql.exec(pair[0], ...pair[1]).toArray();
-      this._stats.sqlQueries += 1;
-      this._stats.rowsRead += part.length;
-      rows = rows.concat(part);
-    }
+    const sql =
+      "SELECT * FROM expenses WHERE status = 'pending' AND COALESCE(requester, '') <> ? AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.owner_type = 'expense' AND a.kind = 'main' AND a.owner_id = expenses.id AND a.member_id = ? AND a.state = 1)" +
+      " UNION ALL SELECT * FROM expenses WHERE status = 'approved'" +
+      " UNION ALL SELECT * FROM expenses WHERE status = 'purchased' AND " + URGENT_TRUE + " AND COALESCE(urgentAck, '') = '' AND COALESCE(urgentBy, '') <> '' AND COALESCE(urgentBy, '') <> ?" +
+      " ORDER BY created DESC, seq DESC";
+    const rows = this.sql.exec(sql, me, me, me).toArray();
+    this._stats.sqlQueries += 1;
+    this._stats.rowsRead += rows.length;
     const self = this;
     const mapped = rows.map(function (r) { return self.fromDbRow('expenses', r); });
     return this.attachChildren('expenses', mapped);
@@ -1400,17 +1406,12 @@ export class FamilyDB {
     const q = (sql, ...p) => { this._stats.sqlQueries += 1; return this.sql.exec(sql, ...p).toArray(); };
     const one = (sql, ...p) => q(sql, ...p)[0] || {};
     const n0 = (v) => Number(v) || 0;
-    const DEBT_CATS = ['lend', 'repay', 'loan_interest'];
-    const INVEST_EXP = ['asset_buy'];
-    const OTHER_INC_CATS = ['refund', 'collect', 'borrow', 'child_contribution', 'child_refund'];
-    const INVEST_INC_CATS = ['asset_sell', 'asset_withdraw'];
-    const expGroup = (cat) => DEBT_CATS.indexOf(cat) !== -1 ? 'debt'
-      : (INVEST_EXP.indexOf(cat) !== -1 ? 'invest' : 'spend');
-    const incGroup = (cat) => OTHER_INC_CATS.indexOf(cat) !== -1 ? 'other'
-      : (INVEST_INC_CATS.indexOf(cat) !== -1 ? 'invest' : 'income');
     const EXP_CAT = "COALESCE(NULLIF(e.category,''),'other')";
     const HINT_EXP_MC = this._hasMonthCatIdx ? ' INDEXED BY idx_exp_month_cat' : '';
     const INC_CAT = "COALESCE(NULLIF(category,''),'other_income')";
+    // Phan loai nhom tien tinh thang trong SQL, JS chi lap rap ket qua nhom.
+    const INC_GROUP = "CASE WHEN " + INC_CAT + " IN ('refund','collect','borrow','child_contribution','child_refund') THEN 'other' WHEN " + INC_CAT + " IN ('asset_sell','asset_withdraw') THEN 'invest' ELSE 'income' END";
+    const EXP_GROUP = "CASE WHEN " + EXP_CAT + " IN ('lend','repay','loan_interest') THEN 'debt' WHEN " + EXP_CAT + " = 'asset_buy' THEN 'invest' ELSE 'spend' END";
 
     const out = {
       month: month, currentMonth: currentMonth,
@@ -1480,22 +1481,23 @@ export class FamilyDB {
       ' FROM expenses WHERE status = \'purchased\' AND ' + NOT_CREDIT_UNPAID, today);
     const totalOut = n0(outRow.s);
     const totalOutToday = n0(outRow.st);
-    const creditRow = one(
-      'SELECT COALESCE(SUM(amount),0) AS s, COUNT(*) AS n FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND (cardPaidAt IS NULL OR cardPaidAt = \'\')');
+    const creditGroups = q('SELECT COALESCE(NULLIF(cardId,\'\'),\'\') AS cid, COALESCE(SUM(amount),0) AS s, COUNT(*) AS n FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND (cardPaidAt IS NULL OR cardPaidAt = \'\') GROUP BY cid');
+    let creditUnpaidSum = 0, creditUnpaidCount = 0;
+    for (const r of creditGroups) { creditUnpaidSum += n0(r.s); creditUnpaidCount += n0(r.n); }
     const statusRows = q(
-      'SELECT status, COALESCE(SUM(amount),0) AS s FROM expenses WHERE status IN (\'pending\', \'approved\') GROUP BY status');
-    let pendingSum = 0, approvedSum = 0;
+      'SELECT status, COALESCE(SUM(amount),0) AS s, COUNT(*) AS n FROM expenses WHERE status IN (\'pending\', \'approved\') GROUP BY status');
+    let pendingSum = 0, approvedSum = 0, approvedCount = 0;
     for (const r of statusRows) {
       if (r.status === 'pending') pendingSum = n0(r.s);
-      if (r.status === 'approved') approvedSum = n0(r.s);
+      if (r.status === 'approved') { approvedSum = n0(r.s); approvedCount = n0(r.n); }
     }
 
     function monthIncomesGrouped(m) {
-      return q('SELECT ' + INC_CAT + ' AS cat, COALESCE(SUM(amount),0) AS s, COUNT(*) AS n FROM incomes  ' +
+      return q('SELECT ' + INC_CAT + ' AS cat, ' + INC_GROUP + ' AS g, COALESCE(SUM(amount),0) AS s, COUNT(*) AS n FROM incomes  ' +
         'WHERE substr(date,1,7) = ? GROUP BY cat', m);
     }
     function monthExpensesGrouped(m) {
-      return q('SELECT ' + EXP_CAT + ' AS cat,' +
+      return q('SELECT ' + EXP_CAT + ' AS cat, ' + EXP_GROUP + ' AS g,' +
         ' COALESCE(SUM(e.amount),0) AS total,' +
         ' COALESCE(SUM(CASE WHEN r.status = \'refunded\' THEN e.amount ELSE 0 END),0) AS refAmt,' +
         ' COUNT(*) AS n, COALESCE(SUM(CASE WHEN r.status = \'refunded\' THEN 1 ELSE 0 END),0) AS refN' +
@@ -1511,7 +1513,7 @@ export class FamilyDB {
         if (cat === 'loan_interest') flows.interestIn += amt;
         else if (cat === 'child_refund') flows.refund += amt;
         else if (cat === 'collect' || cat === 'borrow') flows[cat] += amt;
-        const g = incGroup(cat);
+        const g = r.g;
         if (g === 'income') { real += amt; realCount += n0(r.n); by[cat] = (by[cat] || 0) + amt; }
         else if (g === 'other') other += amt;
       }
@@ -1524,7 +1526,7 @@ export class FamilyDB {
         const cat = r.cat || 'other';
         const total = n0(r.total);
         const net = total - n0(r.refAmt);
-        const g = expGroup(cat);
+        const g = r.g;
         if (cat === 'loan_interest') flows.interestOut += total;
         else if (cat === 'lend' || cat === 'repay') flows[cat] += total;
         if (g === 'spend') {
@@ -1542,10 +1544,11 @@ export class FamilyDB {
     const curInc = classifyIncomes(monthIncomesGrouped(currentMonth));
     const curExp = classifyExpenses(monthExpensesGrouped(currentMonth));
     const URGENT_TRUE = "(CAST(urgent AS REAL) = 1 OR lower(CAST(urgent AS TEXT)) = 'true')";
-    const urgentNeedAck = n0(one(
-      'SELECT COUNT(*) AS n FROM expenses WHERE status = \'purchased\' AND ' + URGENT_TRUE + ' AND (urgentAck IS NULL OR urgentAck = \'\') AND urgentBy IS NOT NULL AND urgentBy <> \'\' AND urgentBy <> ?', me).n);
-    const urgentDisputed = n0(one(
-      'SELECT COUNT(*) AS n FROM expenses WHERE status = \'purchased\' AND ' + URGENT_TRUE + ' AND urgentAck = \'no\' AND urgentBy = ?', me).n);
+    const urgRow = one('SELECT COALESCE(SUM(CASE WHEN (urgentAck IS NULL OR urgentAck = \'\') AND urgentBy <> ? THEN 1 ELSE 0 END),0) AS needAck,' +
+      ' COALESCE(SUM(CASE WHEN urgentAck = \'no\' AND urgentBy = ? THEN 1 ELSE 0 END),0) AS disputed' +
+      ' FROM expenses WHERE status = \'purchased\' AND ' + URGENT_TRUE + ' AND urgentBy IS NOT NULL AND urgentBy <> \'\'', me, me);
+    const urgentNeedAck = n0(urgRow.needAck);
+    const urgentDisputed = n0(urgRow.disputed);
 
     out.balance = {
       totalIn: totalIn, totalOut: totalOut,
@@ -1555,7 +1558,7 @@ export class FamilyDB {
       monthOut: curExp.spend, monthDebt: curExp.debt,
       monthInCount: curInc.realCount, monthOutCount: curExp.spendCount, monthDebtCount: curExp.debtCount,
       urgentNeedAck: urgentNeedAck, urgentDisputed: urgentDisputed,
-      creditUnpaid: n0(creditRow.s), creditUnpaidCount: n0(creditRow.n)
+      creditUnpaid: creditUnpaidSum, creditUnpaidCount: creditUnpaidCount
     };
 
     // Báo cáo theo tháng yêu cầu
@@ -1581,19 +1584,19 @@ export class FamilyDB {
 
     // Theo người (tháng yêu cầu)
     {
-      const inRows = q('SELECT COALESCE(NULLIF(member,\'\'),\'\') AS member, ' + INC_CAT + ' AS cat, COALESCE(SUM(amount),0) AS s FROM incomes  WHERE substr(date,1,7) = ? GROUP BY member, cat', month);
+      const inRows = q('SELECT COALESCE(NULLIF(member,\'\'),\'\') AS member, ' + INC_CAT + ' AS cat, ' + INC_GROUP + ' AS g, COALESCE(SUM(amount),0) AS s FROM incomes  WHERE substr(date,1,7) = ? GROUP BY member, cat', month);
       for (const r of inRows) {
-        if (incGroup(r.cat || 'other_income') !== 'income') continue;
+        if (r.g !== 'income') continue;
         const key = r.member || '';
         if (!out.perPerson[key]) out.perPerson[key] = { income: 0, spent: 0 };
         out.perPerson[key].income += n0(r.s);
       }
-      const exRows = q('SELECT COALESCE(NULLIF(e.requester,\'\'),\'\') AS req, ' + EXP_CAT + ' AS cat,' +
+      const exRows = q('SELECT COALESCE(NULLIF(e.requester,\'\'),\'\') AS req, ' + EXP_CAT + ' AS cat, ' + EXP_GROUP + ' AS g,' +
         ' COALESCE(SUM(e.amount),0) AS total, COALESCE(SUM(CASE WHEN r.status = \'refunded\' THEN e.amount ELSE 0 END),0) AS refAmt' +
         ' FROM expenses e LEFT JOIN childRequests r ON r.id = e.childRequestId' +
         ' WHERE e.status = \'purchased\' AND substr(e.purchasedAt,1,7) = ? GROUP BY req, cat', month);
       for (const r of exRows) {
-        if (expGroup(r.cat || 'other') !== 'spend') continue;
+        if (r.g !== 'spend') continue;
         const key = r.req || '';
         if (!out.perPerson[key]) out.perPerson[key] = { income: 0, spent: 0 };
         out.perPerson[key].spent += n0(r.total) - n0(r.refAmt);
@@ -1610,18 +1613,18 @@ export class FamilyDB {
         keys.push(d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'));
       }
       const startKey = keys[0];
-      const inRows = q('SELECT substr(date,1,7) AS m, ' + INC_CAT + ' AS cat, COALESCE(SUM(amount),0) AS s FROM incomes  WHERE substr(date,1,7) >= ? GROUP BY m, cat', startKey);
-      const exRows = q('SELECT substr(e.purchasedAt,1,7) AS m, ' + EXP_CAT + ' AS cat, COALESCE(SUM(e.amount),0) AS total,' +
+      const inRows = q('SELECT substr(date,1,7) AS m, ' + INC_CAT + ' AS cat, ' + INC_GROUP + ' AS g, COALESCE(SUM(amount),0) AS s FROM incomes  WHERE substr(date,1,7) >= ? GROUP BY m, cat', startKey);
+      const exRows = q('SELECT substr(e.purchasedAt,1,7) AS m, ' + EXP_CAT + ' AS cat, ' + EXP_GROUP + ' AS g, COALESCE(SUM(e.amount),0) AS total,' +
         ' COALESCE(SUM(CASE WHEN r.status = \'refunded\' THEN e.amount ELSE 0 END),0) AS refAmt' +
         ' FROM expenses e LEFT JOIN childRequests r ON r.id = e.childRequestId WHERE e.status = \'purchased\' AND substr(e.purchasedAt,1,7) >= ? GROUP BY m, cat', startKey);
       const inMap = {};
       for (const r of inRows) {
-        if (incGroup(r.cat || 'other_income') !== 'income') continue;
+        if (r.g !== 'income') continue;
         inMap[r.m] = (inMap[r.m] || 0) + n0(r.s);
       }
       const outMap = {};
       for (const r of exRows) {
-        if (expGroup(r.cat || 'other') !== 'spend') continue;
+        if (r.g !== 'spend') continue;
         outMap[r.m] = (outMap[r.m] || 0) + n0(r.total) - n0(r.refAmt);
       }
       out.trend = keys.map(function (k) { return { key: k, income: inMap[k] || 0, spend: outMap[k] || 0 }; });
@@ -1630,7 +1633,6 @@ export class FamilyDB {
     // Khoản chờ xử lý của tôi (badge) — phần pending lọc bằng SQL theo status,
     // chỉ phân tích agreed (JSON trong cột text) trên tập nhỏ đó.
     {
-      const approvedCount = n0(one('SELECT COUNT(*) AS n FROM expenses WHERE status = \'approved\'').n);
       const pendingTodo = n0(one(
         "SELECT COUNT(*) AS n FROM expenses WHERE status = 'pending' AND COALESCE(requester, '') <> ? AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.owner_type = 'expense' AND a.kind = 'main' AND a.owner_id = expenses.id AND a.member_id = ? AND a.state = 1)", me, me).n);
       out.counts.todo = pendingTodo + approvedCount + urgentNeedAck;
@@ -1676,9 +1678,7 @@ export class FamilyDB {
 
     // Thẻ: nợ sao kê chưa trả theo thẻ
     {
-      const rows = q('SELECT cardId, COALESCE(SUM(amount),0) AS s FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\'' +
-        ' AND (cardPaidAt IS NULL OR cardPaidAt = \'\') AND cardId IS NOT NULL AND cardId <> \'\' GROUP BY cardId');
-      for (const r of rows) out.cards[r.cardId] = n0(r.s);
+      for (const r of creditGroups) { if (r.cid) out.cards[r.cid] = n0(r.s); }
       const paidRows = q('SELECT cardId, COALESCE(SUM(amount),0) AS s FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND cardPaidAt IS NOT NULL AND cardPaidAt <> \'\' AND cardId IS NOT NULL AND cardId <> \'\' GROUP BY cardId');
       for (const r of paidRows) out.cardsPaid[r.cardId] = n0(r.s);
     }
@@ -1769,6 +1769,7 @@ export class FamilyDB {
     let result = null;
     let sideEffects = [];
     let cacheKey = '';
+    let summarySqlKey = '';
     this._dirtyTabs = new Set();
     this._sideEffects = [];
     try {
@@ -1783,6 +1784,18 @@ export class FamilyDB {
             this._stats.cacheHits += 1;
             result = { __cachedText: hit, v: version };
             return;
+          }
+        }
+        if (cacheKey && action === 'summary') {
+          summarySqlKey = this.summarySqlKey(body, version);
+          if (summarySqlKey) {
+            const sqlHit = this.cacheGet(summarySqlKey);
+            if (sqlHit !== null) {
+              this._stats.cacheHits += 1;
+              this.rememberReadText(cacheKey, sqlHit, version);
+              result = { __cachedText: sqlHit, v: version };
+              return;
+            }
           }
         }
         if (isList && body.revs && (!body.app || body.app === APP_REV) &&
@@ -1844,6 +1857,7 @@ export class FamilyDB {
       // không cần đánh thức. Chỉ ghi mới phát (ở nhánh dưới).
       const text = JSON.stringify(result);
       this.rememberReadText(cacheKey, text, result.v);
+      if (summarySqlKey) { try { this.cachePut(summarySqlKey, text, 604800); } catch (e) { /* bo qua */ } }
       return this.sendText(text, request);
     }
 
@@ -1985,6 +1999,7 @@ export class FamilyDB {
         this.sql.exec('DELETE FROM cache WHERE exp > 0 AND exp < ?', Date.now());
         this.sql.exec('DELETE FROM outbox WHERE tries >= 20');
         try { this.sql.exec('ANALYZE'); } catch (e) { /* thong ke planner, co cung tot khong co cung khong sao */ }
+        if (this._ftsOk) { try { this.sql.exec("INSERT INTO exp_fts(exp_fts) VALUES('optimize')"); } catch (e) { /* bo qua */ } }
         if (!this.getProp('SEARCHTEXT_READY')) this.backfillSearchText(50000);
       });
       if (version !== null) {

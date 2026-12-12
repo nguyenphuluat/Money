@@ -2452,12 +2452,7 @@ function nfQueryList(me, body) {
   var v = getVersion();
 
   if (body.todo || (filters && filters.todo)) {
-    var cand = buildExpenses(host.todoExpenses(me.id));
-    var todo = cand.filter(function (e) {
-      if (e.status === 'pending') return e.requester !== me.id && !(e.agreed && e.agreed[me.id] === true);
-      if (e.status === 'approved') return true;
-      return e.urgent && !e.urgentAck && e.urgentBy && e.urgentBy !== me.id;
-    }).sort(function (a, b) { return Date.parse(b.created || '') - Date.parse(a.created || ''); });
+    var todo = buildExpenses(host.todoExpenses(me.id));
     return { ok: true, tab: tab, rows: todo, total: todo.length, nextCursor: null, v: v };
   }
 
