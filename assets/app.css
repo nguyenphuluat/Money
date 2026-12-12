@@ -1662,3 +1662,66 @@ input[type="date"].input::-webkit-inner-spin-button { display: none; }
 .purchase-balance.is-dim { opacity: .55; }
 .asset-owner-filter { margin-bottom: 4px; }
 @media (min-width: 720px) { .asset-owner-filter { max-width: 280px; } }
+
+/* ===== Assets: sort + maturity calendar ===== */
+.asset-filter-row { display: grid; gap: 10px; margin-bottom: 4px; }
+.asset-filter-row .field { margin-bottom: 0; }
+@media (min-width: 720px) {
+  .asset-filter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 560px; }
+}
+.maturity-section { margin-top: 8px; }
+.maturity-card { display: grid; gap: 16px; }
+.maturity-rail {
+  display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px;
+  scrollbar-width: none; scroll-snap-type: x proximity;
+}
+.maturity-rail::-webkit-scrollbar { display: none; }
+.maturity-month {
+  flex: 0 0 auto; min-width: 96px; display: grid; gap: 3px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: var(--r-control);
+  background: var(--surface-field); color: var(--ink); text-align: left;
+  font: inherit; cursor: pointer; scroll-snap-align: start;
+  transition: border-color .14s var(--ease), background-color .14s var(--ease);
+}
+.maturity-month:hover { border-color: var(--line-strong); }
+.maturity-month[aria-pressed='true'] {
+  border-color: var(--teal); background: var(--teal-tint-soft);
+  box-shadow: inset 0 0 0 1px var(--teal);
+}
+.maturity-month.is-overdue { border-color: var(--danger-line); }
+.maturity-month.is-overdue[aria-pressed='true'] { background: var(--danger-surface); box-shadow: inset 0 0 0 1px var(--danger-border); }
+.maturity-month-label { font-size: var(--text-caption); font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.maturity-month-label small { margin-left: 4px; font-weight: 400; color: var(--muted); }
+.maturity-month-amount { font-size: var(--text-control); font-weight: 600; font-variant-numeric: tabular-nums; }
+.maturity-month-count { font-size: var(--text-caption); color: var(--muted); }
+.maturity-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px;
+}
+.maturity-head b { font-size: var(--text-control); font-weight: 600; }
+.maturity-head span { font-size: var(--text-caption); color: var(--muted); }
+.maturity-list { display: grid; gap: 8px; margin-top: 10px; }
+.maturity-book {
+  display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-control);
+  background: var(--card); color: inherit; text-align: left; font: inherit; cursor: pointer;
+  transition: border-color .14s var(--ease);
+}
+.maturity-book:hover { border-color: var(--line-strong); }
+.maturity-book-icon {
+  width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r-round);
+  background: color-mix(in srgb, var(--asset-color, var(--teal)) 14%, transparent);
+  color: var(--asset-color, var(--teal));
+}
+.maturity-book-main { display: grid; gap: 2px; min-width: 0; }
+.maturity-book-name { font-size: var(--text-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.maturity-book-meta, .maturity-book-interest { font-size: var(--text-caption); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.maturity-book-interest { color: var(--teal-hover); }
+.maturity-book-interest b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.maturity-book-figures { display: grid; gap: 2px; justify-items: end; text-align: right; font-variant-numeric: tabular-nums; }
+.maturity-book-figures b { font-size: var(--text-body); font-weight: 600; }
+.maturity-book-figures small { font-size: var(--text-caption); color: var(--muted); white-space: nowrap; }
+.maturity-book-figures small.is-overdue { color: var(--red-ink); font-weight: 600; }
+@media (max-width: 560px) {
+  .maturity-book { grid-template-columns: 36px minmax(0, 1fr); }
+  .maturity-book-figures { grid-column: 2; justify-items: start; text-align: left; grid-auto-flow: column; justify-content: start; gap: 4px 12px; }
+}

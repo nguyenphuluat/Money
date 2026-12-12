@@ -334,6 +334,8 @@ import * as api from './api.js';
     assetFilter: 'all',
     assetOwnerFilter: 'all',
     assetSearch: '',
+    assetSort: 'newest',
+    maturityMonth: null,
     editingAssetTrade: null,
     amountsVisible: initialAmountsVisible,
     assetsVisible: initialAmountsVisible,
@@ -422,6 +424,10 @@ import * as api from './api.js';
       icon(state.amountsVisible ? 'eyeOff' : 'eye', modifier ? 16 : 18) + '</button>';
   }
   function paintAssetDom() {
+    $$('[data-asset-short]').forEach(function (el) {
+      var shortValue = Number(el.getAttribute('data-asset-short') || 0);
+      el.textContent = shortValue ? maskableShortMoney(shortValue) : '—';
+    });
     $$('[data-asset-amount]').forEach(function (el) {
       var value = Number(el.getAttribute('data-value') || 0);
       var format = el.getAttribute('data-format') || 'plain';
@@ -2263,9 +2269,29 @@ import * as api from './api.js';
     }).map(function (x) { return x.a; });
   }
 
+  function sortAssetsMaturityFirst(list) {
+    return (list || []).map(function (a, idx) { return { a: a, idx: idx, maturity: assetMaturity(a) }; }).sort(function (x, y) {
+      if (x.maturity && !y.maturity) return -1;
+      if (!x.maturity && y.maturity) return 1;
+      if (x.maturity && y.maturity) {
+        var diff = atTime(x.maturity) - atTime(y.maturity);
+        if (diff) return diff;
+      }
+      return (atTime(y.a.createdAt) - atTime(x.a.createdAt)) || (y.idx - x.idx);
+    }).map(function (x) { return x.a; });
+  }
+
+  function assetDefaultSort(filter) {
+    return isTermAssetType(filter) ? 'maturity' : 'newest';
+  }
+
+  function assetSortedList(list) {
+    return state.assetSort === 'maturity' ? sortAssetsMaturityFirst(list) : sortAssetsNewestFirst(list);
+  }
+
   function assetFilteredList() {
     var q = normText(state.assetSearch || '');
-    return sortAssetsNewestFirst((state.data.assets || []).filter(function (a) {
+    return assetSortedList((state.data.assets || []).filter(function (a) {
       var visible = Number(a.quantity) > 0 || a.status === 'pending';
       var typeOk = state.assetFilter === 'all' || a.type === state.assetFilter;
       var ownerOk = state.assetOwnerFilter === 'all' || (a.owner || 'Cả hai') === state.assetOwnerFilter;
@@ -2313,11 +2339,174 @@ import * as api from './api.js';
     applyQueuedState(wrap);
     var count = document.getElementById('assetListCount');
     if (count) count.textContent = list.length + ' mục';
+    var sortSelect = document.getElementById('assetSortSelect');
+    if (sortSelect) sortSelect.value = state.assetSort === 'maturity' ? 'maturity' : 'newest';
     Array.prototype.forEach.call(document.querySelectorAll('[data-act="asset-filter"]'), function (b) {
       var on = (b.getAttribute('data-filter') || 'all') === state.assetFilter;
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     if (keepY !== null) restoreScrollPosition(keepY);
+  }
+
+  function maturityBookList(assets) {
+    var out = [];
+    (assets || []).forEach(function (a) {
+      if ((Number(a.quantity) || 0) <= 0 || !isTermAssetType(a.type)) return;
+      var date = assetMaturity(a);
+      if (!date) return;
+      out.push({ asset: a, maturity: date, time: atTime(date) });
+    });
+    return out.sort(function (x, y) {
+      return (x.time - y.time) || (atTime(x.asset.createdAt) - atTime(y.asset.createdAt));
+    });
+  }
+
+  function maturityGroupTotals(group) {
+    group.total = 0;
+    group.interest = 0;
+    group.books.forEach(function (b) {
+      group.total += assetValue(b.asset);
+      group.interest += assetExpectedInterest(b.asset);
+    });
+    return group;
+  }
+
+  function maturityCalendarGroups(assets, startMonth) {
+    var books = maturityBookList(assets);
+    var now = new Date();
+    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var groups = [];
+    var overdue = books.filter(function (b) { return b.time < today; });
+    if (overdue.length) {
+      groups.push(maturityGroupTotals({ key: 'overdue', label: 'Đã đáo hạn', sub: '', books: overdue, overdue: true }));
+    }
+    var byKey = {};
+    for (var i = 0; i < 12; i++) {
+      var key = shiftMonth(startMonth, i);
+      var group = maturityGroupTotals({
+        key: key,
+        label: 'T' + Number(key.split('-')[1]),
+        sub: key.split('-')[0],
+        books: []
+      });
+      byKey[key] = group;
+      groups.push(group);
+    }
+    var later = [];
+    books.forEach(function (b) {
+      if (b.time < today) return;
+      var key = monthKey(b.maturity);
+      if (byKey[key]) byKey[key].books.push(b);
+      else later.push(b);
+    });
+    groups.forEach(function (g) { if (!g.overdue) maturityGroupTotals(g); });
+    if (later.length) {
+      groups.push(maturityGroupTotals({ key: 'later', label: 'Sau 12 tháng', sub: '', books: later, later: true }));
+    }
+    return groups;
+  }
+
+  function maturityFindGroup(groups, key) {
+    for (var i = 0; i < groups.length; i++) {
+      if (groups[i].key === key) return groups[i];
+    }
+    return null;
+  }
+
+  function maturityDefaultKey(groups) {
+    if (maturityFindGroup(groups, 'overdue')) return 'overdue';
+    for (var i = 0; i < groups.length; i++) {
+      if (groups[i].books.length) return groups[i].key;
+    }
+    return groups.length ? groups[0].key : '';
+  }
+
+  function maturityGroupTitle(group) {
+    if (group.overdue) return 'Sổ đã đến hạn tất toán';
+    if (group.later) return 'Đáo hạn sau 12 tháng';
+    return 'Tháng ' + Number(group.key.split('-')[1]) + '/' + group.key.split('-')[0];
+  }
+
+  function maturityCalendarHtml() {
+    var groups = maturityCalendarGroups(state.data.assets, currentMonthKey());
+    var selected = maturityFindGroup(groups, state.maturityMonth);
+    if (!selected) {
+      state.maturityMonth = maturityDefaultKey(groups);
+      selected = maturityFindGroup(groups, state.maturityMonth);
+    }
+    if (!selected) return '';
+    var rail = groups.map(function (g) {
+      var on = g.key === selected.key;
+      var monthLabel = g.overdue || g.later
+        ? '<span class="maturity-month-label">' + esc(g.label) + '</span>'
+        : '<span class="maturity-month-label">' + esc(g.label) + '<small>' + esc(g.sub) + '</small></span>';
+      return '<button class="maturity-month' + (g.overdue ? ' is-overdue' : '') + '" type="button" role="tab" ' +
+        'data-act="maturity-month" data-month="' + esc(g.key) + '" aria-selected="' + (on ? 'true' : 'false') + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        monthLabel +
+        '<span class="maturity-month-amount" data-asset-short="' + g.total + '">' + (g.total ? maskableShortMoney(g.total) : '—') + '</span>' +
+        '<span class="maturity-month-count">' + g.books.length + ' sổ</span>' +
+        '</button>';
+    }).join('');
+
+    var rows = selected.books.map(function (b) {
+      var asset = b.asset;
+      var meta = assetTypeMeta(asset.type);
+      var expected = assetExpectedInterest(asset);
+      var rate = Number(asset.interestRate) || 0;
+      var days = daysFromToday(b.maturity);
+      var daysText = days === null ? '' : (days === 0 ? 'đáo hạn hôm nay' : (days > 0 ? 'còn ' + days + ' ngày' : 'quá ' + Math.abs(days) + ' ngày'));
+      return '<button class="maturity-book" type="button" data-open-asset="' + esc(asset.id) + '">' +
+        '<span class="maturity-book-icon" style="--asset-color:' + meta.color + '">' + icon(meta.icon, 18) + '</span>' +
+        '<span class="maturity-book-main">' +
+        '<span class="maturity-book-name">' + esc(asset.name) + '</span>' +
+        '<span class="maturity-book-meta">' + esc(meta.label) + ' · ' + esc(asset.owner || 'Cả hai') + ' · đáo hạn ' + fmtDate(b.maturity) + '</span>' +
+        (expected > 0
+          ? '<span class="maturity-book-interest">Lãi dự kiến <b data-asset-amount data-value="' + expected + '">' + assetValueHtml(expected) + '</b>' +
+            (rate > 0 ? ' · ' + rateInputText(rate) + '%/năm' : '') + '</span>'
+          : '') +
+        '</span>' +
+        '<span class="maturity-book-figures"><b data-asset-amount data-value="' + assetValue(asset) + '">' + assetValueHtml(assetValue(asset)) + '</b>' +
+        '<small class="' + (days !== null && days < 0 ? 'is-overdue' : '') + '">' + esc(daysText) + '</small></span>' +
+        '</button>';
+    }).join('');
+
+    var detailHead = '<div class="maturity-head"><b>' + esc(maturityGroupTitle(selected)) + '</b>' +
+      '<span>' + selected.books.length + ' sổ' +
+      (selected.total ? ' · <span data-asset-short="' + selected.total + '">' + maskableShortMoney(selected.total) + '</span>' : '') +
+      (selected.interest ? ' · lãi dự kiến <span data-asset-short="' + selected.interest + '">' + maskableShortMoney(selected.interest) + '</span>' : '') + '</span></div>';
+
+    return '<div class="card card-pad maturity-card">' +
+      '<div class="maturity-rail" role="tablist" aria-label="Chọn tháng đáo hạn">' + rail + '</div>' +
+      detailHead +
+      (rows
+        ? '<div class="maturity-list">' + rows + '</div>'
+        : '<p class="section-empty">Không có sổ nào đáo hạn trong tháng này.</p>') +
+      '</div>';
+  }
+
+  function maskableShortMoney(value) {
+    return state.amountsVisible ? shortMoney(value) : '•••';
+  }
+
+  function maturitySectionHtml() {
+    var books = maturityBookList(state.data.assets);
+    if (!books.length) return '';
+    var total = books.reduce(function (sum, b) { return sum + assetValue(b.asset); }, 0);
+    return '<div class="section maturity-section"><div class="section-head">' +
+      '<h2 class="section-title">Lịch đáo hạn</h2>' +
+      '<span class="section-note">' + books.length + ' sổ · <span data-asset-short="' + total + '">' + maskableShortMoney(total) + '</span></span></div>' +
+      '<div id="maturityWrap">' + maturityCalendarHtml() + '</div></div>';
+  }
+
+  function renderMaturityLocal() {
+    var wrap = document.getElementById('maturityWrap');
+    if (!wrap) return;
+    wrap.innerHTML = maturityCalendarHtml();
+    paintAssetDom();
+    var active = wrap.querySelector('[data-act="maturity-month"][aria-pressed="true"]');
+    if (active && active.scrollIntoView) {
+      try { active.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (err) { /* ignore */ }
+    }
   }
 
   function renderAssets() {
@@ -2367,16 +2556,22 @@ import * as api from './api.js';
       '<span class="stat-sub">Từ bán tài sản, rút tiền hoặc tất toán</span></article></div>';
 
     html += assetPendingTradesHtml();
+    html += maturitySectionHtml();
 
     html += '<div class="section"><div class="section-head"><h2 class="section-title">Danh mục tài sản</h2>' +
       '<span class="section-note" id="assetListCount">' + list.length + ' mục</span></div>' +
       '<div class="search-field asset-search"><span class="search-icon" aria-hidden="true">' + icon('search', 18) + '</span>' +
       '<input class="input search-input" id="assetSearchInput" type="search" value="' + esc(state.assetSearch || '') + '" placeholder="Tìm tên, mã, người đứng tên…" autocomplete="off" aria-label="Tìm tài sản"></div>' +
+      '<div class="asset-filter-row">' +
       '<div class="field asset-owner-filter"><span>Người đứng tên</span><select class="input" id="assetOwnerFilter" aria-label="Lọc tài sản theo người đứng tên">' +
       '<option value="all"' + (state.assetOwnerFilter === 'all' ? ' selected' : '') + '>Tất cả</option>' +
       ownerNames.map(function (owner) {
         return '<option value="' + esc(owner) + '"' + (state.assetOwnerFilter === owner ? ' selected' : '') + '>' + esc(owner) + '</option>';
       }).join('') + '</select></div>' +
+      '<div class="field asset-sort-field"><span>Sắp xếp</span><select class="input" id="assetSortSelect" aria-label="Sắp xếp danh sách tài sản">' +
+      '<option value="newest"' + (state.assetSort === 'maturity' ? '' : ' selected') + '>Mới nhất trước</option>' +
+      '<option value="maturity"' + (state.assetSort === 'maturity' ? ' selected' : '') + '>Đáo hạn gần nhất</option>' +
+      '</select></div></div>' +
       '<div class="chip-rail" role="group" aria-label="Lọc tài sản theo loại">' +
       filters.map(function (f) {
         return '<button class="chip" type="button" data-act="asset-filter" data-filter="' + f.id + '" aria-pressed="' + (state.assetFilter === f.id ? 'true' : 'false') + '">' + f.label + '</button>';
@@ -5392,6 +5587,8 @@ import * as api from './api.js';
     document.body.classList.remove('is-child-mode');
     state.assetFilter = 'all';
     state.assetSearch = '';
+    state.assetSort = 'newest';
+    state.maturityMonth = null;
     state.editingAssetTrade = null;
     state.amountsVisible = storedAmountsVisible();
     state.assetsVisible = state.amountsVisible;
@@ -7279,6 +7476,11 @@ import * as api from './api.js';
         keepScrollThroughRender();
         renderAssetListLocal();
       }
+      if (ev.target && ev.target.id === 'assetSortSelect') {
+        state.assetSort = ev.target.value === 'maturity' ? 'maturity' : 'newest';
+        keepScrollThroughRender();
+        renderAssetListLocal();
+      }
       if (ev.target && ev.target.id === 'fAllowExpiry') {
         var wrap = document.getElementById('fAllowCustomWrap');
         if (wrap) wrap.hidden = ev.target.value !== 'custom';
@@ -7381,7 +7583,7 @@ import * as api from './api.js';
         // Chuyển tab, đổi bộ lọc hay mở bảng lọc vẫn phải ăn ngay cả khi
         // vừa cuộn xong — đây là các thao tác chỉ đọc, không sợ bấm nhầm.
         var t = ev.target;
-        var allow = t && t.closest ? t.closest('[data-act="nav"],[data-act="asset-filter"],[data-act="filter"],[data-act="open-filter"],[data-act="clear-search"],[data-act="clear-filter"]') : null;
+        var allow = t && t.closest ? t.closest('[data-act="nav"],[data-act="asset-filter"],[data-act="maturity-month"],[data-act="filter"],[data-act="open-filter"],[data-act="clear-search"],[data-act="clear-filter"]') : null;
         if (!allow) {
           ev.preventDefault();
           ev.stopPropagation();
@@ -7674,8 +7876,13 @@ import * as api from './api.js';
         case 'open-asset-price-picker': openAssetPricePicker(); break;
         case 'asset-filter':
           state.assetFilter = trigger.getAttribute('data-filter') || 'all';
+          state.assetSort = assetDefaultSort(state.assetFilter);
           keepScrollThroughRender();
           renderAssetListLocal();
+          break;
+        case 'maturity-month':
+          state.maturityMonth = trigger.getAttribute('data-month') || '';
+          renderMaturityLocal();
           break;
         case 'asset-price':
           state.featureId = id;
