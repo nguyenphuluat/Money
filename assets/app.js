@@ -2445,6 +2445,7 @@ import * as api from './api.js';
         monthLabel +
         '<span class="maturity-month-amount" data-asset-short="' + g.total + '">' + (g.total ? maskableShortMoney(g.total) : '—') + '</span>' +
         '<span class="maturity-month-count">' + g.books.length + ' sổ</span>' +
+        (g.interest ? '<span class="maturity-month-interest">lãi <span data-asset-short="' + g.interest + '">' + maskableShortMoney(g.interest) + '</span></span>' : '') +
         '</button>';
     }).join('');
 

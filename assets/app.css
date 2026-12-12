@@ -1694,6 +1694,7 @@ input[type="date"].input::-webkit-inner-spin-button { display: none; }
 .maturity-month-label small { margin-left: 4px; font-weight: 400; color: var(--muted); }
 .maturity-month-amount { font-size: var(--text-control); font-weight: 600; font-variant-numeric: tabular-nums; }
 .maturity-month-count { font-size: var(--text-caption); color: var(--muted); }
+.maturity-month-interest { font-size: var(--text-caption); font-weight: 500; color: var(--teal-hover); }
 .maturity-head {
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px;
 }
