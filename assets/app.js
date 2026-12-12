@@ -2795,14 +2795,14 @@ import * as api from './api.js';
       '<p class="form-note form-grid-wide" id="fAssetMaturityNote" hidden></p>' +
       '<label class="field"><span>Người mua / nhận</span><select class="input" id="fAssetPerson">' + memberOptions() + '</select></label>' +
       '<label class="field"><span>Nguồn hình thành</span><select class="input" id="fAssetSource">' +
-      '<option value="fund">Quỹ chung — cần cả hai duyệt</option>' +
+      '<option value="fund">Quỹ chung</option>' +
       '<option value="outside">Tiền ngoài sổ — không đổi số dư</option>' +
       '<option value="gift">Được tặng / không có vốn — không đổi số dư</option></select></label>' +
       '<label class="field" id="fAssetInitialInvestmentWrap" hidden><span id="fAssetInvestmentLabel">Vốn đầu tư ban đầu (tổng)</span><input class="input" id="fAssetInitialInvestment" inputmode="numeric" placeholder="Ví dụ: 580.400"></label>' +
       '<label class="field"><span>Nơi giữ</span><select class="input" id="fAssetPlace">' + placeOptions('') + '</select></label>' +
       '<label class="field" id="fAssetPlaceCustomWrap" hidden><span>Nơi giữ cụ thể</span><input class="input" id="fAssetPlaceCustom" maxlength="60" placeholder="Ví dụ: Két phòng ngủ"></label>' +
       '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fAssetNote" maxlength="160" placeholder="Mục đích, ngày mua, người tặng…"></label>' +
-      '</div><p class="form-note">' + icon('info', 16) + '<span>Sổ tiết kiệm nhập theo số dư và vốn gốc, không cần số lượng hay đơn giá. Tài sản đã có từ trước: chọn Tiền ngoài sổ để không đổi số dư. Mua bằng quỹ chung cần cả hai duyệt.</span></p>';
+      '</div><p class="form-note">' + icon('info', 16) + '<span>Sổ tiết kiệm nhập theo số dư và vốn gốc, không cần số lượng hay đơn giá. Tài sản đã có từ trước: chọn Tiền ngoài sổ để không đổi số dư. Mua tiết kiệm và chứng chỉ bằng quỹ chung được ghi nhận ngay, không cần duyệt; tài sản khác vẫn cần cả hai duyệt.</span></p>';
     openFeatureSheet('Thêm tài sản', 'Ghi nhận tài sản đang sở hữu hoặc tạo yêu cầu mua.', body,
       '<button class="btn btn--secondary" type="button" data-close>Đóng</button>' +
       '<button class="btn btn--primary" type="button" data-act="save-asset">' + icon('check', 17) + 'Lưu tài sản</button>', 'asset-form');
@@ -2842,7 +2842,7 @@ import * as api from './api.js';
         await refreshData(true);
         closeFeatureSheet();
         go('assets');
-        toast(values.source === 'fund' ? 'Đã tạo yêu cầu mua tài sản' : 'Đã thêm tài sản');
+        toast(values.source === 'fund' && isTermAssetType(values.type) ? 'Đã mua ngay' : (values.source === 'fund' ? 'Đã tạo yêu cầu mua tài sản' : 'Đã thêm tài sản'));
       } catch (err) { fail(err); }
     });
   }
@@ -3090,9 +3090,9 @@ import * as api from './api.js';
       '<label class="field"><span>' + (kind === 'sell' ? 'Người bán' : 'Người mua / nhận') + '</span><select class="input" id="fTradePerson">' + memberOptions() + '</select></label>' +
       '<label class="field form-grid-wide"><span>Ghi chú</span><input class="input" id="fTradeNote" maxlength="160" placeholder="Lý do, nơi nhận tiền…" value="' + (trade ? esc(trade.note || '') : '') + '"></label>' +
       '</div>' +
-      (kind === 'buy' ? '<label class="switch-row"><input type="checkbox" id="fTradeUrgent"><span><b>Duyệt gấp</b><small>Một người duyệt trước, người còn lại xác nhận; tiền chỉ chuyển khi bấm xác nhận đã mua.</small></span></label>' : '') +
+      (kind === 'buy' && !isTermAssetType(asset.type) ? '<label class="switch-row"><input type="checkbox" id="fTradeUrgent"><span><b>Duyệt gấp</b><small>Một người duyệt trước, người còn lại xác nhận; tiền chỉ chuyển khi bấm xác nhận đã mua.</small></span></label>' : '') +
       '<p class="form-note">' + icon('info', 16) + '<span>' +
-      (kind === 'buy' ? 'Mua bằng tiền ngoài sổ được ghi nhận ngay. Mua từ quỹ chung chỉ được tính sau khi đủ duyệt và xác nhận.' :
+      (kind === 'buy' ? (isTermAssetType(asset.type) ? 'Mua bằng quỹ chung được ghi nhận ngay, không cần duyệt. Mua bằng tiền ngoài sổ cũng ghi nhận ngay và không đổi số dư.' : 'Mua bằng tiền ngoài sổ được ghi nhận ngay. Mua từ quỹ chung chỉ được tính sau khi đủ duyệt và xác nhận.') :
         kind === 'sell' ? 'Bán sẽ trừ tài sản và cộng tiền vào quỹ ngay, không cần duyệt. Không thể bán vượt số đang có.' :
         'Khoản cho / tặng hoặc mất / hỏng không làm đổi số dư.') +
       (isDepositCert ? ' <br>Chứng chỉ tiền gửi VCB có mệnh giá 100.000 ₫/chứng chỉ. Giá bán lại do VCBS chốt theo lãi tích luỹ nên có thể cao hơn mệnh giá — nhập đúng giá trên sao kê.' : '') + '</span></p>';

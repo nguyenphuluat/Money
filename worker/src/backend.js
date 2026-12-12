@@ -2792,8 +2792,10 @@ function nfSaveAsset(me, body) {
     };
     trade.agreed[me.id] = true;
     nfInsert('assetTrades', trade);
-    if (body.source === 'outside' || body.source === 'gift') {
+    if (body.source === 'outside' || body.source === 'gift' || (str(body.source) === 'fund' && isTermAssetType(type))) {
       trade.agreed = nfAllAdultsAgreedMap();
+      trade.status = 'approved';
+      trade.approvedAt = now;
       nfPatch('assetTrades', trade.id, trade);
       nfApplyTrade(me, trade);
     }
@@ -2965,9 +2967,15 @@ function nfSaveAssetTrade(me, body) {
     trade.urgentAck = '';
     nfPatch('assetTrades', trade.id, trade);
   }
-  if (kind === 'gift_out' || kind === 'loss' || (kind === 'buy' && body.source === 'outside')) {
+  if (kind === 'gift_out' || kind === 'loss' || (kind === 'buy' && body.source === 'outside') || (kind === 'buy' && str(body.source) === 'fund' && isTermAssetType(asset.type))) {
     trade.auto = true;
     trade.agreed = nfAllAdultsAgreedMap();
+    trade.status = 'approved';
+    trade.approvedAt = now;
+    trade.urgent = false;
+    trade.urgentBy = '';
+    trade.urgentAt = '';
+    trade.urgentAck = '';
     nfPatch('assetTrades', trade.id, trade);
     nfApplyTrade(me, trade);
   }
