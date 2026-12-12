@@ -2256,15 +2256,22 @@ import * as api from './api.js';
     return html;
   }
 
+  function sortAssetsNewestFirst(list) {
+    return (list || []).map(function (a, idx) { return { a: a, idx: idx }; }).sort(function (x, y) {
+      var diff = atTime(y.a.createdAt) - atTime(x.a.createdAt);
+      return diff || (y.idx - x.idx);
+    }).map(function (x) { return x.a; });
+  }
+
   function assetFilteredList() {
     var q = normText(state.assetSearch || '');
-    return (state.data.assets || []).filter(function (a) {
+    return sortAssetsNewestFirst((state.data.assets || []).filter(function (a) {
       var visible = Number(a.quantity) > 0 || a.status === 'pending';
       var typeOk = state.assetFilter === 'all' || a.type === state.assetFilter;
       var ownerOk = state.assetOwnerFilter === 'all' || (a.owner || 'Cả hai') === state.assetOwnerFilter;
       var searchOk = !q || normText([a.name, a.symbol, a.owner, a.place, a.note].join(' ')).indexOf(q) !== -1;
       return visible && typeOk && ownerOk && searchOk;
-    });
+    }));
   }
 
   function assetExpectedTotal(list) {
@@ -2737,7 +2744,7 @@ import * as api from './api.js';
   }
 
   function openAssetPricePicker() {
-    var visibleAssets = state.data.assets.filter(function (a) { return Number(a.quantity) > 0 || a.status === 'pending'; });
+    var visibleAssets = sortAssetsNewestFirst(state.data.assets.filter(function (a) { return Number(a.quantity) > 0 || a.status === 'pending'; }));
     if (!visibleAssets.length) { toast('Chưa có tài sản để cập nhật giá.', true); return; }
     var body = '<div class="menu-list">' + visibleAssets.map(function (a) {
         var currentText = a.type === 'saving' ? 'Số dư sổ · ' + assetValueHtml(assetValue(a)) : fmtQty(a.quantity) + ' ' + esc(a.unit) + ' · ' + assetValueHtml(a.price) + ' / ' + esc(a.unit);
@@ -4423,12 +4430,13 @@ import * as api from './api.js';
       '<p class="purchase-q">' + (urgentMode ? 'Chi gấp' : 'Xác nhận đã mua') + ' <b>' + esc(e.title) + '</b>?</p>' +
       '<p class="purchase-amount">' + money(e.amount) + '</p>' +
       '<div class="purchase-balance' + (after < 0 ? ' is-neg' : '') + '" id="purchaseBalanceRow">' +
-      '<span>Số dư sau khi chi</span><b id="purchaseBalanceValue">' + signedMoney(after) + '</b></div>' +
+      '<span>Số dư sau khi chi</span><b id="purchaseBalanceValue">Chưa chọn</b></div>' +
       '<div class="field"><span>Thanh toán bằng</span><select class="input" id="purchaseMethod" hidden>' +
+      '<option value="" selected>Chọn phương thức thanh toán</option>' +
       '<option value="cash">Tiền mặt (trừ số dư ngay)</option>' +
       '<option value="credit">Thẻ tín dụng (trừ khi trả sao kê)</option></select>' +
       '<div class="seg" data-seg-for="purchaseMethod" role="group" aria-label="Thanh toán bằng">' +
-      '<button type="button" class="seg-btn loan-type-btn" data-set-select="purchaseMethod" data-value="cash" aria-pressed="true">' +
+      '<button type="button" class="seg-btn loan-type-btn" data-set-select="purchaseMethod" data-value="cash" aria-pressed="false">' +
       '<span class="loan-type-label">Tiền mặt</span><span class="loan-type-sub">Trừ số dư ngay</span></button>' +
       '<button type="button" class="seg-btn loan-type-btn" data-set-select="purchaseMethod" data-value="credit" aria-pressed="false">' +
       '<span class="loan-type-label">Thẻ tín dụng</span><span class="loan-type-sub">Trừ khi trả sao kê</span></button>' +
@@ -4993,6 +5001,12 @@ import * as api from './api.js';
     if (!e || e.status !== 'pending') return;
     var other = otherOf(state.user);
     var pay = purchasePaymentChoice();
+    if (pay.paymentMethod !== 'cash' && pay.paymentMethod !== 'credit') {
+      markFieldError($('#purchaseMethod'), 'Chọn phương thức thanh toán.');
+      var urgSeg = document.querySelector('[data-seg-for="purchaseMethod"] .seg-btn');
+      if (urgSeg) urgSeg.focus();
+      return;
+    }
     if (pay.paymentMethod === 'credit') {
       if (!pay.cardId) { markFieldError($('#purchaseCard'), 'Chọn thẻ tín dụng.'); $('#purchaseCard').focus(); return; }
       if (pay.cardId === '__new') {
@@ -5102,7 +5116,7 @@ import * as api from './api.js';
   function purchasePaymentChoice() {
     var methodEl = document.getElementById('purchaseMethod');
     var cardEl = document.getElementById('purchaseCard');
-    var method = methodEl && methodEl.value === 'credit' ? 'credit' : 'cash';
+    var method = methodEl && (methodEl.value === 'cash' || methodEl.value === 'credit') ? methodEl.value : '';
     return { paymentMethod: method, cardId: method === 'credit' && cardEl ? cardEl.value : '' };
   }
 
@@ -5111,6 +5125,12 @@ import * as api from './api.js';
     var e = findExpense(id);
     if (!e || e.status !== 'approved') return;
     var pay = purchasePaymentChoice();
+    if (pay.paymentMethod !== 'cash' && pay.paymentMethod !== 'credit') {
+      markFieldError($('#purchaseMethod'), 'Chọn phương thức thanh toán.');
+      var paySeg = document.querySelector('[data-seg-for="purchaseMethod"] .seg-btn');
+      if (paySeg) paySeg.focus();
+      return;
+    }
     if (pay.paymentMethod === 'credit') {
       if (!pay.cardId) { markFieldError($('#purchaseCard'), 'Chọn thẻ tín dụng.'); $('#purchaseCard').focus(); return; }
       if (pay.cardId === '__new') {
@@ -7238,6 +7258,7 @@ import * as api from './api.js';
           : 'Khoản này sẽ trừ số dư ngay khi lưu.';
       }
       if (ev.target && ev.target.id === 'purchaseMethod') {
+        if (ev.target.value === 'cash' || ev.target.value === 'credit') clearFieldError(ev.target);
         var wrap = document.getElementById('purchaseCardWrap');
         var note = document.getElementById('purchaseCreditNote');
         var amtEl = document.getElementById('purchaseBalanceValue');

@@ -474,6 +474,8 @@ async function expenseSection() {
   t('mua khi chưa đủ duyệt -> bị chặn', earlyBuy.ok !== true, earlyBuy.error || '');
   const otherAppr = await call({ action: 'approve', token: tokenT, id: 'mx-life-1' });
   t('bố mẹ còn lại duyệt -> approved', otherAppr.ok === true && otherAppr.approved === true, JSON.stringify(otherAppr).slice(0, 100));
+  const buyNoMethod = await call({ action: 'purchase', token: tokenL, id: 'mx-life-1' });
+  t('mua mà chưa chọn phương thức thanh toán -> bị chặn (không mặc định tiền mặt)', buyNoMethod.ok !== true, buyNoMethod.error || '');
   const reAppr = await call({ action: 'approve', token: tokenT, id: 'mx-life-1' });
   t('duyệt lại khoản đã duyệt -> bị chặn', reAppr.ok !== true);
   const buy = await call({ action: 'purchase', token: tokenL, id: 'mx-life-1', paymentMethod: 'cash' });
@@ -509,6 +511,8 @@ async function expenseSection() {
 
   // chi gấp
   await call({ action: 'addExpense', token: tokenT, id: 'mx-urgent-1', title: 'Thuoc gap', amount: 300000, category: 'health', reason: 'Can ngay' });
+  const urgNoMethod = await call({ action: 'urgentPurchase', token: tokenT, id: 'mx-urgent-1' });
+  t('chi gấp mà chưa chọn phương thức thanh toán -> bị chặn', urgNoMethod.ok !== true, urgNoMethod.error || '');
   const urg = await call({ action: 'urgentPurchase', token: tokenT, id: 'mx-urgent-1', paymentMethod: 'cash' });
   t('chi gấp sau khi đủ duyệt ok', urg.ok === true, urg.error || '');
   const ackSelf = await call({ action: 'urgentAck', token: tokenT, id: 'mx-urgent-1', ok: true });

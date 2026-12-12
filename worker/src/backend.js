@@ -1371,7 +1371,8 @@ function doCancel(me, body) {
 }
 
 function nfPaymentPatch(body) {
-  var method = str(body.paymentMethod) === 'credit' ? 'credit' : 'cash';
+  var method = str(body.paymentMethod);
+  if (method !== 'cash' && method !== 'credit') throw new Error('Chọn phương thức thanh toán.');
   if (method !== 'credit') return { paymentMethod: 'cash', cardId: '', cardPaidAt: '' };
   var cardId = str(body.cardId);
   var card = cardId ? nfFind('creditCards', cardId) : null;
