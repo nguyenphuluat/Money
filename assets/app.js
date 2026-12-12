@@ -2259,10 +2259,11 @@ import * as api from './api.js';
   function assetFilteredList() {
     var q = normText(state.assetSearch || '');
     return (state.data.assets || []).filter(function (a) {
+      var visible = Number(a.quantity) > 0 || a.status === 'pending';
       var typeOk = state.assetFilter === 'all' || a.type === state.assetFilter;
       var ownerOk = state.assetOwnerFilter === 'all' || (a.owner || 'Cả hai') === state.assetOwnerFilter;
       var searchOk = !q || normText([a.name, a.symbol, a.owner, a.place, a.note].join(' ')).indexOf(q) !== -1;
-      return typeOk && ownerOk && searchOk;
+      return visible && typeOk && ownerOk && searchOk;
     });
   }
 
@@ -2736,8 +2737,9 @@ import * as api from './api.js';
   }
 
   function openAssetPricePicker() {
-    if (!state.data.assets.length) { toast('Chưa có tài sản để cập nhật giá.', true); return; }
-    var body = '<div class="menu-list">' + state.data.assets.map(function (a) {
+    var visibleAssets = state.data.assets.filter(function (a) { return Number(a.quantity) > 0 || a.status === 'pending'; });
+    if (!visibleAssets.length) { toast('Chưa có tài sản để cập nhật giá.', true); return; }
+    var body = '<div class="menu-list">' + visibleAssets.map(function (a) {
         var currentText = a.type === 'saving' ? 'Số dư sổ · ' + assetValueHtml(assetValue(a)) : fmtQty(a.quantity) + ' ' + esc(a.unit) + ' · ' + assetValueHtml(a.price) + ' / ' + esc(a.unit);
         return '<button class="menu-row" type="button" data-act="asset-price" data-id="' + esc(a.id) + '">' +
         '<span class="asset-mini-icon" style="--asset-color:' + assetTypeMeta(a.type).color + '">' + icon(assetTypeMeta(a.type).icon, 18) + '</span>' +
