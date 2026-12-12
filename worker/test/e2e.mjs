@@ -135,7 +135,7 @@ ok('ws từ chối token sai', badSocketResult === 'rejected', badSocketResult);
 
 // export
 const exported = await admin('/__export');
-ok('export đủ tab', exported.ok === true && Object.keys(exported.tabs || {}).length >= 15, String(Object.keys(exported.tabs || {}).length));
+ok('export đủ tab', exported.ok === true && Object.keys(exported.tabs || {}).length >= 14, String(Object.keys(exported.tabs || {}).length));
 ok('export giữ 3 chi tiêu', ((exported.tabs || {}).expenses || []).length === 3, String(((exported.tabs || {}).expenses || []).length));
 
 // dữ liệu lớn: 20 yêu cầu trong 1 batch + không mất mát

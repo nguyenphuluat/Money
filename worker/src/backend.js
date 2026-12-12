@@ -73,7 +73,6 @@ var TABS = {
                   'refundRequestedAt', 'refundAgreed', 'refundedAt'],
   contributions: ['id', 'childId', 'amount', 'date', 'note', 'status', 'agreed',
                   'createdAt', 'receivedAt', 'receivedBy'],
-  appState: ['id', 'key', 'value'],
   loans: ['id', 'type', 'person', 'amount', 'date', 'dueDate', 'note',
           'createdBy', 'createdAt', 'updatedAt', 'cashId'],
   loanPayments: ['id', 'loanId', 'amount', 'date', 'note',
@@ -2246,6 +2245,10 @@ function nfPublicChild(row) {
 
 function nfChildById(id) {
   if (!id) return null;
+  if (host.findById) {
+    var byId = host.findById('children', id);
+    if (byId) return byId;
+  }
   var list = nfAll('children');
   for (var i = 0; i < list.length; i++) if (str(list[i].id) === String(id)) return list[i];
   return null;
@@ -2329,27 +2332,10 @@ function nfChildSummary(childId, allowances, requests) {
 }
 
 function nfAllocate(childId, amount, excludeId) {
-  var allowances, requests;
-  if (host.queryRows) {
-    allowances = host.queryRows('allowances', { childId: childId }).map(function (r) { return nfRow('allowances', r); });
-    requests = host.queryRows('childRequests', { childId: childId }).map(function (r) { return nfRow('childRequests', r); });
-  } else {
-    allowances = nfAll('allowances');
-    requests = nfAll('childRequests');
-  }
+  var allowances = host.queryRows('allowances', { childId: childId }).map(function (r) { return nfRow('allowances', r); });
+  var requests = host.queryRows('childRequests', { childId: childId }).map(function (r) { return nfRow('childRequests', r); });
   var summary = nfChildSummary(childId, allowances, requests);
-  var usedByOthers;
-  if (host.allocationSums) {
-    usedByOthers = host.allocationSums(childId, excludeId);
-  } else {
-    usedByOthers = {};
-    requests.forEach(function (r) {
-      if (str(r.id) === String(excludeId) || (r.status !== 'pending' && r.status !== 'approved')) return;
-      (r.allocations || []).forEach(function (d) {
-        usedByOthers[d.allowanceId] = (usedByOthers[d.allowanceId] || 0) + num(d.amount);
-      });
-    });
-  }
+  var usedByOthers = host.allocationSums(childId, excludeId);
   var remaining = Math.max(0, num(amount));
   var allocations = [];
   summary.active.forEach(function (a) {
@@ -2365,7 +2351,7 @@ function nfAllocate(childId, amount, excludeId) {
 }
 
 function nfEnsurePeriodic() {
-  var allowances = nfAll('allowances');
+  var allowances = host.queryRows('allowances', { period: { in: ['weekly', 'monthly', 'yearly'] } });
   var latest = {};
   allowances.forEach(function (a) {
     if (['weekly', 'monthly', 'yearly'].indexOf(str(a.period)) === -1) return;
@@ -2409,16 +2395,9 @@ function nfChildPayload(childId) {
   nfEnsurePeriodic();
   var child = nfChildById(childId);
   if (!child) throw nfError('Tài khoản con không còn tồn tại.', 'auth');
-  var allowances, requests, contributions;
-  if (host.queryRows) {
-    allowances = host.queryRows('allowances', { childId: childId }).map(function (r) { return nfRow('allowances', r); });
-    requests = host.queryRows('childRequests', { childId: childId }).map(function (r) { return nfRow('childRequests', r); });
-    contributions = host.queryRows('contributions', { childId: childId }).map(function (r) { return nfRow('contributions', r); });
-  } else {
-    allowances = nfAll('allowances').filter(function (a) { return str(a.childId) === String(childId); });
-    requests = nfAll('childRequests').filter(function (r) { return str(r.childId) === String(childId); });
-    contributions = nfAll('contributions').filter(function (c) { return str(c.childId) === String(childId); });
-  }
+  var allowances = host.queryRows('allowances', { childId: childId }).map(function (r) { return nfRow('allowances', r); });
+  var requests = host.queryRows('childRequests', { childId: childId }).map(function (r) { return nfRow('childRequests', r); });
+  var contributions = host.queryRows('contributions', { childId: childId }).map(function (r) { return nfRow('contributions', r); });
   var pub = nfPublicChild(child);
   return {
     ok: true, v: getVersion(), me: pub, childMode: true, child: pub,
@@ -2581,10 +2560,7 @@ function isTermAssetType(type) {
 }
 
 function tradesForAsset(assetId) {
-  if (host.queryRows) {
-    return host.queryRows('assetTrades', { assetId: String(assetId) }).map(function (r) { return nfRow('assetTrades', r); });
-  }
-  return nfAll('assetTrades').filter(function (t) { return str(t.assetId) === String(assetId); });
+  return host.queryRows('assetTrades', { assetId: String(assetId) }).map(function (r) { return nfRow('assetTrades', r); });
 }
 
 function nfReserved(assetId, excludeId) {
@@ -2834,14 +2810,9 @@ function nfDeleteAsset(me, body) {
   nfParent(me);
   var asset = nfAssetById(body.id);
   if (!asset) throw nfError('Tài sản không còn tồn tại.');
-  var assetTrades = host.queryRows
-    ? host.queryRows('assetTrades', { assetId: str(body.id) })
-    : nfAll('assetTrades').filter(function (t) { return str(t.assetId) === str(body.id); });
-  var hasCash = host.queryRows
-    ? (host.queryRows('incomes', { assetId: str(body.id) }).length > 0 ||
-       host.queryRows('expenses', { assetId: str(body.id) }).length > 0)
-    : (readRows('incomes').some(function (r) { return str(r.assetId) === str(body.id); }) ||
-       readRows('expenses').some(function (r) { return str(r.assetId) === str(body.id); }));
+  var assetTrades = host.queryRows('assetTrades', { assetId: str(body.id) });
+  var hasCash = host.queryRows('incomes', { assetId: str(body.id) }).length > 0 ||
+    host.queryRows('expenses', { assetId: str(body.id) }).length > 0;
   var hasTrade = assetTrades.some(function (t) {
     return str(t.assetId) === str(body.id) && t.status === 'done' && !t.undone && str(t.cashId);
   });
@@ -2864,11 +2835,8 @@ function nfDiscardEmptyPendingAsset(assetId) {
     return str(t.status) === 'pending' || str(t.status) === 'approved' || (str(t.status) === 'done' && !t.undone);
   });
   if (hasActiveTrade) return false;
-  var hasCash = host.queryRows
-    ? (host.queryRows('incomes', { assetId: str(assetId) }).length > 0 ||
-       host.queryRows('expenses', { assetId: str(assetId) }).length > 0)
-    : (readRows('incomes').some(function (r) { return str(r.assetId) === str(assetId); }) ||
-       readRows('expenses').some(function (r) { return str(r.assetId) === str(assetId); }));
+  var hasCash = host.queryRows('incomes', { assetId: str(assetId) }).length > 0 ||
+    host.queryRows('expenses', { assetId: str(assetId) }).length > 0;
   if (hasCash) return false;
   trades.forEach(function (t) { nfRemove('assetTrades', t.id); });
   nfRemove('assets', asset.id);
@@ -2881,7 +2849,7 @@ function nfRequestAssetUndo(me, body) {
   if (!orig || orig.status !== 'done') throw nfError('Chỉ hoàn tác giao dịch đã hoàn tất.');
   if (orig.kind === 'undo') throw nfError('Không thể hoàn tác một giao dịch hoàn tác.');
   if (orig.undone) throw nfError('Giao dịch này đã được hoàn tác.');
-  var trades = host.queryRows ? host.queryRows('assetTrades', { assetId: str(orig.assetId) }) : nfAll('assetTrades');
+  var trades = host.queryRows('assetTrades', { assetId: str(orig.assetId) });
   var dup = trades.some(function (t) {
     return t.kind === 'undo' && str(t.undoOf) === str(orig.id) && (t.status === 'pending' || t.status === 'approved');
   });

@@ -258,9 +258,6 @@ export class FamilyDB {
     // Index biểu thức cho các truy vấn tổng hợp theo tháng/ngày (summary):
     // substr(...) không dùng được index cột thường nên trước đây mỗi lần
     // summary phải quét toàn bộ bảng chi tiêu.
-    try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_exp_pur_month ON expenses (substr(purchasedAt, 1, 7)) WHERE status = 'purchased'"); } catch (e) {}
-    try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_exp_eff_day ON expenses (substr(CASE WHEN paymentMethod = 'credit' THEN cardPaidAt ELSE purchasedAt END, 1, 10)) WHERE status = 'purchased'"); } catch (e) {}
-    try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_inc_month ON incomes (substr(date, 1, 7))"); } catch (e) {}
     try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_inc_day ON incomes (substr(date, 1, 10))"); } catch (e) {}
     // Index theo đúng thứ tự trang (nhóm trạng thái, thời gian tạo, seq) để
     // trang đầu không phải sắp xếp toàn bộ bảng; index bao phủ cho summary.
@@ -271,14 +268,17 @@ export class FamilyDB {
     try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_exp_urgent_page ON expenses ((CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 WHEN 'purchased' THEN 2 WHEN 'rejected' THEN 3 ELSE 4 END), created DESC, seq DESC) WHERE (CAST(urgent AS REAL) = 1 OR lower(CAST(urgent AS TEXT)) = 'true')"); } catch (e) {}
     try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_exp_urgent_created ON expenses (created DESC, seq DESC) WHERE status = 'purchased' AND (CAST(urgent AS REAL) = 1 OR lower(CAST(urgent AS TEXT)) = 'true') AND COALESCE(urgentAck, '') = ''"); } catch (e) {}
     try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_exp_todo ON expenses (status, created DESC, seq DESC)"); } catch (e) {}
-    try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_exp_status_urgent ON expenses (status, urgent)"); } catch (e) {}
-    try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_exp_created_jd ON expenses (julianday(created))"); } catch (e) {}
     try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_exp_urgent_cov ON expenses (status, urgent, urgentAck, urgentBy)"); } catch (e) {}
-    try { this.sql.exec("CREATE INDEX IF NOT EXISTS idx_exp_eff_day2 ON expenses ((substr(CASE WHEN paymentMethod = 'credit' THEN cardPaidAt ELSE purchasedAt END, 1, 10)), amount, paymentMethod, cardPaidAt) WHERE status = 'purchased'"); } catch (e) {}
     // Cột searchText (tìm kiếm không dấu bằng SQL): thêm vào bảng cũ nếu thiếu
     // và điền sẵn cho các dòng có từ trước (nhỏ thì điền ngay, lớn thì alarm điền dần).
     try {
-      const colsNow = this.sql.exec("SELECT name FROM pragma_table_info('expenses')").toArray().map(function (r) { return r.name; });
+      // Index thừa đã bỏ khỏi schema (planner không bao giờ chọn vì đã có
+    // index bao phủ tốt hơn): gỡ khỏi DB cũ để khỏi tốn chi phí ghi.
+    for (const deadIdx of ['idx_exp_pur_month', 'idx_exp_eff_day', 'idx_exp_eff_day2', 'idx_inc_month', 'idx_exp_status_urgent', 'idx_exp_created_jd']) {
+      try { this.sql.exec('DROP INDEX IF EXISTS "' + deadIdx + '"'); } catch (e) {}
+    }
+    try { this.sql.exec('DROP TABLE IF EXISTS appState'); } catch (e) {}
+    const colsNow = this.sql.exec("SELECT name FROM pragma_table_info('expenses')").toArray().map(function (r) { return r.name; });
       if (colsNow.indexOf('searchText') === -1) {
         this.sql.exec('ALTER TABLE expenses ADD COLUMN "searchText" TEXT');
       }
@@ -383,7 +383,7 @@ export class FamilyDB {
     }
     for (const field of Object.keys(lists)) {
       const spec = lists[field];
-      for (const chunk of chunkIds(ids, 50)) {
+      for (const chunk of chunkIds(ids, 200)) {
         const marks = chunk.map(function () { return '?'; }).join(', ');
         const fetched = this.sql.exec(
           'SELECT * FROM "' + spec.table + '" WHERE "' + spec.key + '" IN (' + marks + ') ORDER BY "' + spec.key + '", seq',
@@ -404,7 +404,7 @@ export class FamilyDB {
     }
     for (const field of Object.keys(maps)) {
       const spec = maps[field];
-      for (const chunk of chunkIds(ids, 50)) {
+      for (const chunk of chunkIds(ids, 200)) {
         const marks = chunk.map(function () { return '?'; }).join(', ');
         const fetched = this.sql.exec(
           'SELECT owner_id, member_id, state FROM approvals WHERE owner_type = ? AND kind = ? AND owner_id IN (' + marks + ')',
@@ -1468,17 +1468,18 @@ export class FamilyDB {
     if (scopeChild) return out;
 
     // ---- Số dư và các tổng chính ----
-    const totalIn = n0(one('SELECT COALESCE(SUM(amount),0) AS s FROM incomes').s);
-    const totalInToday = n0(one(
-      'SELECT COALESCE(SUM(amount),0) AS s FROM incomes WHERE date IS NOT NULL AND date <> \'\' AND substr(date,1,10) <= ?', today).s);
+    const inRow = one('SELECT COALESCE(SUM(amount),0) AS s,' +
+      ' COALESCE(SUM(CASE WHEN date IS NOT NULL AND date <> \'\' AND substr(date,1,10) <= ? THEN amount ELSE 0 END),0) AS st FROM incomes', today);
+    const totalIn = n0(inRow.s);
+    const totalInToday = n0(inRow.st);
     // COALESCE bắt buộc: paymentMethod có thể NULL (dữ liệu cũ để trống), và
     // NOT (NULL AND ...) = NULL khiến cả dòng bị loại khỏi tổng.
     const NOT_CREDIT_UNPAID = "NOT (COALESCE(paymentMethod, '') = 'credit' AND COALESCE(cardPaidAt, '') = '')";
-    const totalOut = n0(one(
-      'SELECT COALESCE(SUM(amount),0) AS s FROM expenses WHERE status = \'purchased\' AND ' + NOT_CREDIT_UNPAID).s);
-    const totalOutToday = n0(one(
-      'SELECT COALESCE(SUM(amount),0) AS s FROM expenses WHERE status = \'purchased\' AND ' + NOT_CREDIT_UNPAID +
-      ' AND substr(CASE WHEN paymentMethod = \'credit\' THEN cardPaidAt ELSE purchasedAt END,1,10) <= ?', today).s);
+    const outRow = one('SELECT COALESCE(SUM(amount),0) AS s,' +
+      ' COALESCE(SUM(CASE WHEN substr(CASE WHEN paymentMethod = \'credit\' THEN cardPaidAt ELSE purchasedAt END,1,10) <= ? THEN amount ELSE 0 END),0) AS st' +
+      ' FROM expenses WHERE status = \'purchased\' AND ' + NOT_CREDIT_UNPAID, today);
+    const totalOut = n0(outRow.s);
+    const totalOutToday = n0(outRow.st);
     const creditRow = one(
       'SELECT COALESCE(SUM(amount),0) AS s, COUNT(*) AS n FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND (cardPaidAt IS NULL OR cardPaidAt = \'\')');
     const statusRows = q(
@@ -1637,25 +1638,20 @@ export class FamilyDB {
 
     // Vay nợ
     {
-      const rows = q('SELECT l.id, l.type, l.dueDate, l.amount,' +
-        ' (SELECT COALESCE(SUM(amount),0) FROM loanPayments p WHERE p.loanId = l.id) AS paid,' +
-        ' (SELECT COALESCE(SUM(amount),0) FROM loanInterests i WHERE i.loanId = l.id AND i.mode = \'capitalize\') AS cap' +
-        ' FROM loans l ORDER BY l.seq');
-      const totals = { count: 0, receivable: 0, payable: 0, soon: 0, overdue: 0, closed: 0 };
-      const todayMs = Date.parse(today + 'T00:00:00Z');
-      for (const r of rows) {
-        totals.count += 1;
-        const remaining = Math.max(0, n0(r.amount) + n0(r.cap) - n0(r.paid));
-        if (remaining <= 0) { totals.closed += 1; continue; }
-        if (String(r.type || '') === 'borrow') totals.payable += remaining;
-        else totals.receivable += remaining;
-        const due = String(r.dueDate || '').slice(0, 10);
-        if (due && /^\d{4}-\d{2}-\d{2}$/.test(due)) {
-          const diff = Math.round((Date.parse(due + 'T00:00:00Z') - todayMs) / 86400000);
-          if (diff < 0) totals.overdue += 1;
-          else if (diff <= 7) totals.soon += 1;
-        }
-      }
+      const lt = one(
+        'SELECT COUNT(*) AS count,' +
+        ' COALESCE(SUM(CASE WHEN rem > 0 AND COALESCE(type, \'\') = \'borrow\' THEN rem ELSE 0 END),0) AS payable,' +
+        ' COALESCE(SUM(CASE WHEN rem > 0 AND COALESCE(type, \'\') <> \'borrow\' THEN rem ELSE 0 END),0) AS receivable,' +
+        ' COALESCE(SUM(CASE WHEN rem > 0 AND dueDate IS NOT NULL AND dueDate <> \'\' AND julianday(substr(dueDate,1,10)) < julianday(?) THEN 1 ELSE 0 END),0) AS overdue,' +
+        ' COALESCE(SUM(CASE WHEN rem > 0 AND dueDate IS NOT NULL AND dueDate <> \'\' AND julianday(substr(dueDate,1,10)) BETWEEN julianday(?) AND julianday(?) + 7 THEN 1 ELSE 0 END),0) AS soon,' +
+        ' COALESCE(SUM(CASE WHEN rem <= 0 THEN 1 ELSE 0 END),0) AS closed' +
+        ' FROM (SELECT l.type AS type, l.dueDate AS dueDate,' +
+        ' MAX(0, COALESCE(l.amount,0) + (SELECT COALESCE(SUM(amount),0) FROM loanInterests i WHERE i.loanId = l.id AND i.mode = \'capitalize\') - (SELECT COALESCE(SUM(amount),0) FROM loanPayments p WHERE p.loanId = l.id)) AS rem FROM loans l)',
+        today, today, today);
+      const totals = {
+        count: n0(lt.count), receivable: n0(lt.receivable), payable: n0(lt.payable),
+        soon: n0(lt.soon), overdue: n0(lt.overdue), closed: n0(lt.closed)
+      };
       out.loans = totals;
       out.counts.loansDue = totals.overdue + totals.soon;
     }
@@ -1988,6 +1984,7 @@ export class FamilyDB {
         }
         this.sql.exec('DELETE FROM cache WHERE exp > 0 AND exp < ?', Date.now());
         this.sql.exec('DELETE FROM outbox WHERE tries >= 20');
+        try { this.sql.exec('ANALYZE'); } catch (e) { /* thong ke planner, co cung tot khong co cung khong sao */ }
         if (!this.getProp('SEARCHTEXT_READY')) this.backfillSearchText(50000);
       });
       if (version !== null) {
