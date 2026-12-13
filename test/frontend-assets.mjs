@@ -29,6 +29,8 @@ const code = [
   fnText('assetValue'),
   fnText('addMonthsDay'),
   fnText('assetMaturity'),
+  fnText('daysFromToday'),
+  fnText('assetDueInfo'),
   fnText('assetExpectedInterest'),
   fnText('sortAssetsNewestFirst'),
   fnText('sortAssetsMaturityFirst'),
@@ -62,7 +64,8 @@ FakeDate.now = function () { return FIXED_NOW; };
 const factory = new Function('Date', 'var state = { assetSort: "newest" };\n' + code +
   '\nreturn { state: state, sortAssetsNewestFirst: sortAssetsNewestFirst, sortAssetsMaturityFirst: sortAssetsMaturityFirst,' +
   ' assetDefaultSort: assetDefaultSort, assetSortedList: assetSortedList, maturityBookList: maturityBookList,' +
-  ' maturityCalendarGroups: maturityCalendarGroups, maturityFindGroup: maturityFindGroup, maturityDefaultKey: maturityDefaultKey };');
+  ' maturityCalendarGroups: maturityCalendarGroups, maturityFindGroup: maturityFindGroup, maturityDefaultKey: maturityDefaultKey,' +
+  ' assetDueInfo: assetDueInfo };');
 const api = factory(FakeDate);
 
 let pass = 0;
@@ -151,5 +154,27 @@ const todayBook = asset('today', 'saving', '2026-01-01T00:00:00Z', { startDate: 
 const boundary = api.maturityCalendarGroups([todayBook], '2026-12');
 eq(boundary[0].key, '2026-12', 'đáo hạn hôm nay vẫn nằm trong tháng hiện tại');
 eq(boundary[0].books.length, 1, 'đáo hạn hôm nay không bị đẩy sang nhóm quá hạn');
+
+// --- Đếm ngược đáo hạn trên thẻ tài sản (giống lịch đáo hạn)
+// Hôm nay 10/12/2026.
+const dueToday = api.assetDueInfo(asset('t', 'saving', '2026-01-01T00:00:00Z', { startDate: '2026-11-10', termMonths: 1 }));
+eq(dueToday.text, 'Đáo hạn hôm nay', 'thẻ tài sản: đáo hạn hôm nay');
+eq(dueToday.tone, 'is-soon', 'thẻ tài sản: hôm nay tô màu sắp đáo hạn');
+
+const dueSoon = api.assetDueInfo(asset('s', 'saving', '2026-01-01T00:00:00Z', { startDate: '2026-11-25', termMonths: 1 }));
+eq(dueSoon.text, 'Còn 15 ngày', 'thẻ tài sản: còn 15 ngày');
+eq(dueSoon.tone, 'is-soon', 'thẻ tài sản: ≤30 ngày tô màu sắp đáo hạn');
+
+const dueFar = api.assetDueInfo(A);
+eq(dueFar.text, 'Còn 177 ngày', 'thẻ tài sản: còn 177 ngày như lịch đáo hạn');
+eq(dueFar.tone, '', 'thẻ tài sản: còn xa thì màu chữ thường');
+eq(dueFar.maturity, '2027-06-05', 'thẻ tài sản: vẫn giữ ngày đáo hạn');
+
+const dueLate = api.assetDueInfo(C);
+eq(dueLate.text, 'Quá 285 ngày', 'thẻ tài sản: quá hạn hiện số ngày');
+eq(dueLate.tone, 'is-overdue', 'thẻ tài sản: quá hạn tô đỏ');
+
+eq(api.assetDueInfo(D).text, '', 'thẻ tài sản: tài sản đã đóng không đếm ngược');
+eq(api.assetDueInfo(G).text, '', 'thẻ tài sản: tài sản không kỳ hạn không đếm ngược');
 
 console.log('FRONTEND TÀI SẢN: ' + pass + '/' + pass + ' PASS');

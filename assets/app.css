@@ -1408,6 +1408,9 @@ dialog.sheet--feature { max-width: 680px; }
 .asset-card-meta, .asset-card-reserved, .asset-card-figures small { font-size: var(--text-caption); color: var(--muted); }
 .asset-card-meta, .asset-card-reserved, .asset-card-interest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-card-reserved { color: var(--amber-ink); }
+.asset-card-due { font-size: var(--text-caption); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-card-due.is-soon { color: var(--amber-ink); font-weight: 600; }
+.asset-card-due.is-overdue { color: var(--red-ink); font-weight: 600; }
 .asset-card-interest { font-size: var(--text-caption); color: var(--teal-hover); }
 .asset-card-interest b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .asset-card-interest.is-masked b { letter-spacing: .06em; }

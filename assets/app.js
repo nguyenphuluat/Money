@@ -666,6 +666,21 @@ import * as api from './api.js';
     return 'đã đáo hạn ' + Math.abs(n) + ' ngày';
   }
 
+  // Đếm ngược tới đáo hạn dùng chung cho thẻ tài sản và lịch đáo hạn.
+  // Trả về ngày đáo hạn, số ngày còn lại, câu chữ và sắc thái màu.
+  function assetDueInfo(asset) {
+    var maturity = assetMaturity(asset);
+    if (!maturity || !(Number(asset && asset.quantity) > 0)) {
+      return { maturity: '', days: null, text: '', tone: '' };
+    }
+    var days = daysFromToday(maturity);
+    if (days === null) return { maturity: maturity, days: null, text: '', tone: '' };
+    var text = days > 0 ? 'Còn ' + days + ' ngày'
+      : (days === 0 ? 'Đáo hạn hôm nay' : 'Quá ' + Math.abs(days) + ' ngày');
+    var tone = days < 0 ? 'is-overdue' : (days <= 30 ? 'is-soon' : '');
+    return { maturity: maturity, days: days, text: text, tone: tone };
+  }
+
   function assetExpectedInterest(asset) {
     if (!asset || !isTermAssetType(asset.type)) return 0;
     if (!(Number(asset.quantity) > 0)) return 0;
@@ -2096,17 +2111,15 @@ import * as api from './api.js';
     var reserved = asset.type === 'saving' ? assetReservedSavings(asset) : assetReserved(asset);
     var isClosed = asset.quantity <= 0 && asset.status !== 'pending';
     var statusText = asset.status === 'pending' ? ' · Chờ mua' : (isClosed ? ' · Đã đóng' : '');
-    var maturity = assetMaturity(asset);
-    var maturityTag = '';
-    if (maturity && Number(asset.quantity) > 0) {
-      var daysLeft = daysFromToday(maturity);
-      maturityTag = daysLeft !== null && daysLeft < 0 ? ' · đã đáo hạn'
-        : (daysLeft !== null && daysLeft <= 30 ? ' · sắp đáo hạn' : ' · đáo hạn ' + fmtDate(maturity));
-    }
+    var due = assetDueInfo(asset);
+    var maturityTag = due.maturity ? ' · đáo hạn ' + fmtDate(due.maturity) : '';
+    var dueLine = due.text
+      ? '<span class="asset-card-due' + (due.tone ? ' ' + due.tone : '') + '">' + esc(due.text) + '</span>'
+      : '';
     return '<button class="asset-card' + (isClosed ? ' is-closed' : '') + '" type="button" data-open-asset="' + esc(asset.id) + '">' +
       '<span class="asset-icon" style="--asset-color:' + meta.color + '">' + icon(meta.icon, 20) + '</span>' +
       '<span class="asset-card-main"><span class="asset-card-name">' + esc(asset.name) + '</span>' +
-      '<span class="asset-card-meta">' + esc(meta.label) + ' · ' + esc(asset.owner || 'Cả hai') + statusText + maturityTag + '</span>' +
+      '<span class="asset-card-meta">' + esc(meta.label) + ' · ' + esc(asset.owner || 'Cả hai') + statusText + maturityTag + '</span>' + dueLine +
       (expected > 0
         ? '<span class="asset-card-interest">Tổng lãi dự kiến <b data-asset-amount data-value="' + expected + '">' + assetValueHtml(expected) + '</b>' +
           (rate > 0 ? ' · ' + rateInputText(rate) + '%/năm' : '') + '</span>'
