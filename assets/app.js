@@ -1964,7 +1964,7 @@ import * as api from './api.js';
   }
 
   function assetTradeLabel(kind) {
-    return kind === 'sell' ? 'Bán' : (kind === 'withdraw' ? 'Rút một phần' : (kind === 'settle' ? 'Tất toán sổ' : (kind === 'gift_out' ? 'Cho / tặng' : (kind === 'loss' ? 'Mất / hỏng' : (kind === 'undo' ? 'Hoàn tác' : (kind === 'adjust' ? 'Điều chỉnh' : 'Mua'))))));
+    return kind === 'sell' ? 'Bán' : (kind === 'withdraw' ? 'Rút một phần' : (kind === 'settle' ? 'Tất toán sổ' : (kind === 'gift_out' ? 'Cho / tặng' : (kind === 'loss' ? 'Mất / hỏng' : (kind === 'gift_in' ? 'Được tặng' : (kind === 'undo' ? 'Hoàn tác' : (kind === 'adjust' ? 'Điều chỉnh' : 'Mua')))))));
   }
 
   function assetTradeForUser(trade) {
@@ -2034,7 +2034,7 @@ import * as api from './api.js';
       '<span class="trade-amount" data-asset-amount data-value="' + amount + '" data-format="signed">' + ((trade.kind === 'undo' || trade.kind === 'adjust') ? '—' : assetSignedText(amount)) + '</span></div>' +
       '<p class="trade-meta">' + (trade.kind === 'undo' ? 'Hoàn tác giao dịch gốc' : (trade.kind === 'adjust' ? 'Điều chỉnh ' + fmtQty(trade.adjustFrom) + ' → ' + fmtQty(trade.adjustTo) + ' ' + esc(asset.unit) :
         (isSavingCash ? assetTradeLabel(trade.kind) + ' ' + money(trade.quantity) : assetTradeLabel(trade.kind) + ' ' + fmtQty(trade.quantity) + ' ' + esc(asset.unit)))) +
-      (trade.kind === 'undo' || trade.kind === 'adjust' || isSavingCash ? '' : ' · ' + money(trade.price) + '/' + esc(asset.unit)) + (trade.fee ? ' · phí ' + money(trade.fee) : '') +
+      (trade.kind === 'undo' || trade.kind === 'adjust' || isSavingCash ? '' : ' · ' + money(trade.price) + '/' + esc(asset.unit)) + (trade.fee ? ' · phí ' + money(trade.fee) : '') + (trade.kind === 'gift_in' ? ' · quà tặng, không tính vốn/lỗ' : '') +
       ' · ' + fmtDate(trade.date) + (trade.auto ? ' · ghi nhận ngay' : '') + ' · ' + esc(nameOf(trade.createdBy || state.user)) +
       (trade.person && (trade.kind === 'buy' || trade.kind === 'sell' || isSavingCash)
         ? ' · ' + (trade.kind === 'sell' ? 'Người bán: ' : (isSavingCash ? 'Người nhận: ' : 'Người mua: ')) + esc(nameOf(trade.person))
@@ -3210,7 +3210,7 @@ import * as api from './api.js';
       (isSaving ? '<div><span>Số dư hiện tại</span><b data-asset-amount data-value="' + value + '">' + assetValueHtml(value) + '</b></div>' :
       '<div><span>Số lượng</span><b>' + fmtQty(asset.quantity) + ' ' + esc(asset.unit) + '</b></div>' +
       '<div><span>Giá / đơn vị</span><b data-asset-amount data-value="' + asset.price + '">' + assetValueHtml(asset.price) + '</b></div>') +
-      '<div><span>Giá vốn còn lại</span><b data-asset-amount data-value="' + asset.cost + '">' + assetValueHtml(asset.cost) + '</b></div>' +
+      '<div><span>Giá vốn còn lại' + (trades.some(function (t) { return t.kind === 'gift_in' && t.status === 'done' && !t.undone; }) ? ' (quà tặng: 0)' : '') + '</span><b data-asset-amount data-value="' + asset.cost + '">' + assetValueHtml(asset.cost) + '</b></div>' +
       '<div><span>Lãi đã thực hiện</span><b data-asset-amount data-value="' + (asset.realized || 0) + '" data-format="signed">' + assetValueHtml(asset.realized || 0, 'signed') + '</b></div>' +
       (showTerm ? (
         '<div><span>Kỳ hạn</span><b>' + termLabel(termMonths) + '</b></div>' +

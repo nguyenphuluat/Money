@@ -2679,7 +2679,10 @@ function nfApplyTrade(me, trade) {
     return;
   }
   if (trade.kind === 'buy' || trade.kind === 'gift_in') {
-    var costAdded = (trade.source === 'gift' ? 0 : gross) + fee;
+    // Hàng được tặng: không bỏ tiền ra nên vốn bằng 0 dù có ghi giá gốc/phí.
+    // Giá gốc người tặng vẫn nằm ở price/fee của giao dịch để tham khảo,
+    // không cộng vào vốn nên không bao giờ sinh lãi/lỗ giả.
+    var costAdded = trade.kind === 'gift_in' ? 0 : gross + fee;
     asset.quantity = num(asset.quantity) + qty;
     asset.cost = num(asset.cost) + costAdded;
     trade.qtyDelta = qty;
@@ -2785,7 +2788,7 @@ function nfSaveAsset(me, body) {
       ? initialInvestment / qty : num(body.price);
     var trade = {
       id: nfUuid('trade'), assetId: row.id, kind: body.source === 'gift' ? 'gift_in' : 'buy',
-      quantity: qty, price: tradePrice, fee: num(body.fee), date: nfDay(body.date),
+      quantity: qty, price: tradePrice, fee: body.source === 'gift' ? 0 : num(body.fee), date: nfDay(body.date),
       source: str(body.source) || 'outside', person: str(body.person) || me.id,
       note: str(body.note), status: 'pending',
       agreed: {}, createdBy: me.id, createdAt: now, cashId: ''
