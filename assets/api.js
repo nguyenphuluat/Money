@@ -66,6 +66,21 @@ export function clearSync() {
   persistSync();
 }
 
+// Revs đang dùng, để lưu kèm snapshot: dữ liệu và revs phải luôn đi cùng nhau.
+export function getSyncInfo() {
+  return syncInfo ? { app: syncInfo.app, revs: syncInfo.revs, v: lastVersion } : null;
+}
+
+// Dùng lại đúng revs của snapshot vừa nạp. Snapshot cũ không có revs thì trả
+// false để nơi gọi xoá revs và lấy lại toàn bộ dữ liệu.
+export function adoptSync(info) {
+  if (!info || !info.app || !info.revs) { resetSync(); return false; }
+  syncInfo = { app: info.app, revs: info.revs };
+  if (info.v !== undefined && info.v !== null) lastVersion = String(info.v);
+  persistSync();
+  return true;
+}
+
 export class ApiError extends Error {
   constructor(message, code) {
     super(message);

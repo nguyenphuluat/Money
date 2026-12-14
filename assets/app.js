@@ -2935,7 +2935,19 @@ import * as api from './api.js';
         closeFeatureSheet();
         go('assets');
         toast('Đã xoá tài sản');
-      } catch (err) { fail(err); }
+      } catch (err) {
+        // Thẻ "ma": máy chủ đã xoá từ máy khác nhưng bản lưu trong máy còn sót.
+        // Bỏ revs để tải lại toàn bộ, dòng biến mất ngay thay vì báo lỗi.
+        if (/không còn tồn tại/i.test((err && err.message) || '')) {
+          api.clearSync();
+          await refreshData(true).catch(function () {});
+          closeFeatureSheet();
+          go('assets');
+          toast('Tài sản này đã được xoá trước đó. Đã đồng bộ lại danh mục.');
+          return;
+        }
+        fail(err);
+      }
     });
   }
 
@@ -5549,8 +5561,18 @@ import * as api from './api.js';
       allowances: state.data.allowances, childRequests: state.data.childRequests,
       contributions: state.data.contributions, creditCards: state.data.creditCards,
       fakeBalance: state.data.fakeBalance, fakeBalanceNote: state.data.fakeBalanceNote,
-      summary: state.summary || null
+      summary: state.summary || null,
+      // Revs đi kèm đúng bản dữ liệu này: mở lại app sẽ đối chiếu delta từ đây.
+      sync: typeof api.getSyncInfo === 'function' ? api.getSyncInfo() : null
     };
+  }
+
+  // Snapshot phải khớp revs: bản lưu cũ không có revs thì bỏ revs đang nhớ để
+  // máy chủ gửi lại toàn bộ, tránh dòng đã xoá ở máy khác còn sót lại.
+  function snapshotSyncInfo(payload) {
+    var sync = payload && payload.sync;
+    if (!sync || !sync.app || !sync.revs) return null;
+    return { app: sync.app, revs: sync.revs, v: sync.v };
   }
 
   var snapshotTimer = null;
@@ -5736,7 +5758,9 @@ import * as api from './api.js';
       var snapshot = null;
       try { snapshot = await idbLoad(); } catch (err) { snapshot = null; }
       if (snapshot && snapshot.payload && String(snapshot.userId || '') === String(tokenUserIdApp())) {
-        api.restoreSync();
+        var snapSync = snapshotSyncInfo(snapshot.payload);
+        if (snapSync) api.adoptSync(snapSync);
+        else api.clearSync();
         applyData(snapshot.payload);
         state.loading = false;
         render();

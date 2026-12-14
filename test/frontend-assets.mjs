@@ -31,6 +31,7 @@ const code = [
   fnText('assetMaturity'),
   fnText('daysFromToday'),
   fnText('assetDueInfo'),
+  fnText('snapshotSyncInfo'),
   fnText('assetExpectedInterest'),
   fnText('sortAssetsNewestFirst'),
   fnText('sortAssetsMaturityFirst'),
@@ -65,7 +66,7 @@ const factory = new Function('Date', 'var state = { assetSort: "newest" };\n' + 
   '\nreturn { state: state, sortAssetsNewestFirst: sortAssetsNewestFirst, sortAssetsMaturityFirst: sortAssetsMaturityFirst,' +
   ' assetDefaultSort: assetDefaultSort, assetSortedList: assetSortedList, maturityBookList: maturityBookList,' +
   ' maturityCalendarGroups: maturityCalendarGroups, maturityFindGroup: maturityFindGroup, maturityDefaultKey: maturityDefaultKey,' +
-  ' assetDueInfo: assetDueInfo };');
+  ' assetDueInfo: assetDueInfo, snapshotSyncInfo: snapshotSyncInfo };');
 const api = factory(FakeDate);
 
 let pass = 0;
@@ -176,5 +177,15 @@ eq(dueLate.tone, 'is-overdue', 'thẻ tài sản: quá hạn tô đỏ');
 
 eq(api.assetDueInfo(D).text, '', 'thẻ tài sản: tài sản đã đóng không đếm ngược');
 eq(api.assetDueInfo(G).text, '', 'thẻ tài sản: tài sản không kỳ hạn không đếm ngược');
+
+// --- Snapshot và revs phải đi cùng nhau (tránh tài sản đã xoá còn sót)
+eq(api.snapshotSyncInfo({ sync: { app: 'A', revs: 'r1', v: '9' } }),
+  { app: 'A', revs: 'r1', v: '9' }, 'snapshot có revs thì dùng lại đúng revs đã lưu');
+eq(api.snapshotSyncInfo({ sync: { app: 'A', revs: 'r1' } }), { app: 'A', revs: 'r1', v: undefined },
+  'snapshot thiếu v thì v undefined, vẫn dùng revs');
+eq(api.snapshotSyncInfo({}), null, 'snapshot không có sync -> phải tải lại toàn bộ');
+eq(api.snapshotSyncInfo({ sync: { app: 'A' } }), null, 'sync thiếu revs -> phải tải lại toàn bộ');
+eq(api.snapshotSyncInfo(null), null, 'không có payload -> tải lại toàn bộ');
+eq(api.snapshotSyncInfo({ sync: null }), null, 'sync rỗng -> tải lại toàn bộ');
 
 console.log('FRONTEND TÀI SẢN: ' + pass + '/' + pass + ' PASS');
