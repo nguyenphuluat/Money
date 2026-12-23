@@ -1,7 +1,7 @@
 import { createBackend } from './backend.js';
 import { sha256Bytes, hmacSha256, utf8, toBase64Url, fromBase64Url, toBytes } from './crypto.js';
 
-const APP_REV = 'w1';
+const APP_REV = 'w2';
 
 // Dữ liệu lồng nhau tách thành bảng con quan hệ, KHÔNG lưu JSON trong bảng chính:
 // - MẢNG: bảng con có seq riêng (lịch sử giá, phân bổ/hầu giữ hạn mức).
@@ -194,6 +194,7 @@ export class FamilyDB {
       searchReady: function () { return self.searchReady(); },
       ftsOk: function () { return !!self._ftsOk; },
       summary: function (month, userId, childId) { return self.computeSummary(month, userId, childId); },
+      creditCycle: function (card, date) { return self.backend.creditCycle(card, date); },
       append: function (name, obj) { return self.append(name, obj); },
       update: function (name, id, patch, headers) { return self.update(name, id, patch, headers); },
       del: function (name, id, required) { self.del(name, id, required); },
@@ -377,13 +378,15 @@ export class FamilyDB {
     for (const f of Object.keys(maps)) for (const r of rows) r[f] = {};
     const self = this;
     function chunkIds(list, size) {
+      // Durable Object SQLite giới hạn số biến bind mỗi câu, nên chia lô id nhỏ
+      // (50 + các tham số cố định) để export/list dữ liệu lớn không lỗi.
       const out = [];
       for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
       return out;
     }
     for (const field of Object.keys(lists)) {
       const spec = lists[field];
-      for (const chunk of chunkIds(ids, 200)) {
+      for (const chunk of chunkIds(ids, 50)) {
         const marks = chunk.map(function () { return '?'; }).join(', ');
         const fetched = this.sql.exec(
           'SELECT * FROM "' + spec.table + '" WHERE "' + spec.key + '" IN (' + marks + ') ORDER BY "' + spec.key + '", seq',
@@ -404,7 +407,7 @@ export class FamilyDB {
     }
     for (const field of Object.keys(maps)) {
       const spec = maps[field];
-      for (const chunk of chunkIds(ids, 200)) {
+      for (const chunk of chunkIds(ids, 50)) {
         const marks = chunk.map(function () { return '?'; }).join(', ');
         const fetched = this.sql.exec(
           'SELECT owner_id, member_id, state FROM approvals WHERE owner_type = ? AND kind = ? AND owner_id IN (' + marks + ')',
@@ -1416,7 +1419,7 @@ export class FamilyDB {
     const out = {
       month: month, currentMonth: currentMonth,
       balance: null, report: null, budgetsSpend: {},
-      children: {}, loans: null, assets: null, cards: {}, cardsPaid: {},
+      children: {}, loans: null, assets: null, cards: {}, cardsPaid: {}, cardCycles: {},
       counts: { todo: 0, loansDue: 0, childPending: 0 },
       perPerson: {}, trend: []
     };
@@ -1531,7 +1534,7 @@ export class FamilyDB {
         else if (cat === 'lend' || cat === 'repay') flows[cat] += total;
         if (g === 'spend') {
           spend += net;
-          spendCount += n0(r.n) - n0(r.refN);
+          spendCount += (cat === 'card_refund' ? 0 : n0(r.n) - n0(r.refN));
           if (net !== 0) by[cat] = net;
         } else if (g === 'debt') {
           debt += total;
@@ -1676,11 +1679,41 @@ export class FamilyDB {
       };
     }
 
-    // Thẻ: nợ sao kê chưa trả theo thẻ
+    // Thẻ: nợ sao kê chưa trả theo thẻ + theo kỳ sao kê (statementDay)
     {
       for (const r of creditGroups) { if (r.cid) out.cards[r.cid] = n0(r.s); }
       const paidRows = q('SELECT cardId, COALESCE(SUM(amount),0) AS s FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND cardPaidAt IS NOT NULL AND cardPaidAt <> \'\' AND cardId IS NOT NULL AND cardId <> \'\' GROUP BY cardId');
       for (const r of paidRows) out.cardsPaid[r.cardId] = n0(r.s);
+      const cardById = {};
+      for (const c of q('SELECT id, statementDay FROM creditCards')) cardById[String(c.id)] = c;
+      const cycleMaps = {};
+      const cycRows = q('SELECT cardId, amount, purchasedAt, created, cardPaidAt FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND cardId IS NOT NULL AND cardId <> \'\'');
+      for (const r of cycRows) {
+        const cid = String(r.cardId);
+        const cfg = cardById[cid] || { id: cid, statementDay: 0 };
+        const cyc = this.backend.creditCycle
+          ? this.backend.creditCycle(cfg, r.purchasedAt || r.created)
+          : { key: String(r.purchasedAt || r.created || '').slice(0, 10), start: '', end: '' };
+        if (!cycleMaps[cid]) cycleMaps[cid] = {};
+        if (!cycleMaps[cid][cyc.key]) {
+          cycleMaps[cid][cyc.key] = {
+            key: cyc.key, start: cyc.start, end: cyc.end,
+            unpaid: 0, unpaidCount: 0, paid: 0, paidCount: 0, paidAt: ''
+          };
+        }
+        const ent = cycleMaps[cid][cyc.key];
+        const amt = n0(r.amount);
+        if (r.cardPaidAt) {
+          ent.paid += amt; ent.paidCount += 1;
+          const pa = String(r.cardPaidAt);
+          if (!ent.paidAt || pa > ent.paidAt) ent.paidAt = pa;
+        } else {
+          ent.unpaid += amt; ent.unpaidCount += 1;
+        }
+      }
+      for (const cid of Object.keys(cycleMaps)) {
+        out.cardCycles[cid] = Object.keys(cycleMaps[cid]).sort().map(function (key) { return cycleMaps[cid][key]; });
+      }
     }
 
     // Số dư cuối tháng yêu cầu (thu nhập tới cuối tháng trừ chi đã trừ tới cuối tháng).

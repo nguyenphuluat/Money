@@ -161,6 +161,7 @@ var WRITE_ACTIONS = {
   setChildPassword: 1,
   saveCreditCard: 1,
   deleteCreditCard: 1,
+  addCardCredit: 1,
   payCreditCardStatement: 1
 };
 
@@ -248,6 +249,7 @@ function dispatch(action, me, body) {
     case 'urgentPurchase': return doUrgentPurchase(me, body);
     case 'saveCreditCard': return doSaveCreditCard(me, body);
     case 'deleteCreditCard': return doDeleteCreditCard(me, body);
+    case 'addCardCredit': return doAddCardCredit(me, body);
     case 'payCreditCardStatement': return doPayCreditCardStatement(me, body);
     case 'urgentAck': return doUrgentAck(me, body);
     case 'deleteExpense': return doDeleteExpense(me, body);
@@ -1179,6 +1181,9 @@ function doUpdateExpense(me, body) {
   var row = findExpense(body.id);
   if (!row) throw new Error('Yêu cầu không còn tồn tại.');
   if (str(row.loanId)) throw new Error('Khoản này thuộc sổ vay, sửa trong tab Vay nợ.');
+  if (num(row.amount) < 0 || str(row.category) === 'card_refund') {
+    throw new Error('Khoản hoàn tiền thẻ không sửa trực tiếp; xoá và ghi lại nếu cần.');
+  }
   if (isAutoExpenseCategory(row.category)) throw new Error('Khoản này thuộc sổ vay, sửa trong tab Vay nợ.');
   var status = str(row.status);
   if (['pending', 'approved', 'purchased'].indexOf(status) === -1) {
@@ -1418,6 +1423,9 @@ function doUnpurchaseExpense(me, body) {
   var row = findExpense(body.id);
   if (!row) throw new Error('Yêu cầu không còn tồn tại.');
   if (str(row.status) !== 'purchased') throw new Error('Chỉ sửa được khoản đã mua thành chưa mua.');
+  if (num(row.amount) < 0 || str(row.category) === 'card_refund') {
+    throw new Error('Khoản hoàn tiền thẻ không sửa thành chưa mua được.');
+  }
   if (str(row.loanId) || str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
     throw new Error('Khoản này gắn với sổ vay, tài sản hoặc yêu cầu của con nên không sửa trạng thái tại đây.');
   }
@@ -1569,12 +1577,86 @@ function doDeleteCreditCard(me, body) {
   return { ok: true };
 }
 
+function nfCardStatementDay(card) {
+  var d = Math.floor(num(card && card.statementDay));
+  if (!(d >= 1)) d = 1;
+  return Math.min(28, d);
+}
+
+function nfDayParts(value) {
+  var s = dayValue(value);
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+  if (!m) return null;
+  return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) };
+}
+
+function nfYmdFromUtc(dateObj) {
+  return dateObj.getUTCFullYear() + '-' + String(dateObj.getUTCMonth() + 1).padStart(2, '0') + '-' + String(dateObj.getUTCDate()).padStart(2, '0');
+}
+
+// Kỳ sao kê kết thúc vào ngày statementDay hằng tháng: gồm từ ngày
+// statementDay tháng trước tới hết ngày liền trước statementDay tháng này.
+function nfCardCycle(card, value) {
+  var p = nfDayParts(value) || nfDayParts(new Date());
+  if (!p) p = nfDayParts('2026-01-01');
+  var s = nfCardStatementDay(card);
+  var closeY = p.y, closeM = p.m;
+  if (p.d >= s) {
+    closeM += 1;
+    if (closeM > 12) { closeM = 1; closeY += 1; }
+  }
+  var startY = closeY, startM = closeM - 1;
+  if (startM < 1) { startM = 12; startY -= 1; }
+  var close = new Date(Date.UTC(closeY, closeM - 1, s));
+  var start = new Date(Date.UTC(startY, startM - 1, s));
+  var end = new Date(close.getTime() - 86400000);
+  return { key: nfYmdFromUtc(close), start: nfYmdFromUtc(start), end: nfYmdFromUtc(end), statementDay: s };
+}
+
+function doAddCardCredit(me, body) {
+  nfParent(me);
+  var card = nfFind('creditCards', body.cardId || body.id);
+  if (!card) throw new Error('Thẻ không còn tồn tại.');
+  var amount = cleanAmount(body.amount);
+  var title = safeText(str(body.title).trim()).slice(0, 80);
+  if (!title) throw new Error('Nhập nội dung hoàn tiền.');
+  var date = dayValue(body.date);
+  if (!validDay(date)) date = dayValue(new Date());
+  var id = safeId(body.id);
+  if (findExpense(id)) return { ok: true, duplicate: true, id: id };
+  var agreed = {};
+  memberIds().forEach(function (mid) { agreed[mid] = true; });
+  var cycle = nfCardCycle(card, date);
+  var row = {
+    id: id,
+    title: title,
+    amount: -amount,
+    category: 'card_refund',
+    reason: 'Hoàn tiền giao dịch thẻ',
+    requester: me.id,
+    created: nowIso(),
+    status: 'purchased',
+    approvedAt: nowIso(),
+    purchasedAt: date,
+    agreed: JSON.stringify(agreed),
+    paymentMethod: 'credit',
+    cardId: str(card.id),
+    cardPaidAt: ''
+  };
+  appendObject('expenses', row);
+  return { ok: true, id: id, amount: row.amount, purchasedAt: date, cardId: row.cardId, cycle: cycle.key };
+}
+
 function doPayCreditCardStatement(me, body) {
   nfParent(me);
   // Client gửi 'cardId', bản cũ đọc 'id' — nhận cả hai để không vỡ luồng trả sao kê.
   var card = nfFind('creditCards', body.cardId || body.id);
   if (!card) throw new Error('Thẻ không còn tồn tại.');
   var paidAt = nfDay(body.date);
+  var cycleArg = str(body.cycle || body.cycleKey || body.statementCycle);
+  if (cycleArg && !/^\d{4}-\d{2}-\d{2}$/.test(cycleArg)) {
+    throw new Error('Kỳ sao kê không hợp lệ.');
+  }
   var count = 0;
   var amount = 0;
   var cardRows = host.queryRows
@@ -1583,12 +1665,13 @@ function doPayCreditCardStatement(me, body) {
   cardRows.forEach(function (r) {
     if (str(r.cardId) === str(card.id) && str(r.status) === 'purchased' &&
         str(r.paymentMethod) === 'credit' && !str(r.cardPaidAt)) {
+      if (cycleArg && nfCardCycle(card, r.purchasedAt || r.created).key !== cycleArg) return;
       updateById('expenses', r.id, { cardPaidAt: paidAt });
       count++;
       amount += num(r.amount);
     }
   });
-  return { ok: true, count: count, amount: amount, cardPaidAt: paidAt };
+  return { ok: true, count: count, amount: amount, cardPaidAt: paidAt, cycle: cycleArg };
 }
 
 /* =========================== LOANS ============================ */
@@ -2458,6 +2541,7 @@ var EXPENSE_CATEGORY_LABELS = {
   home: 'Nhà ở', utilities: 'Hóa đơn & tiện ích', food: 'Ăn uống', transport: 'Đi lại',
   shopping: 'Mua sắm', pets: 'Thú cưng', health: 'Sức khỏe', education: 'Giáo dục',
   gifts: 'Quà tặng & hiếu hỉ', entertainment: 'Giải trí', travel: 'Du lịch', other: 'Khác',
+  card_refund: 'Hoàn tiền thẻ',
   lend: 'Cho vay', repay: 'Trả nợ', loan_interest: 'Lãi đi vay', asset_buy: 'Mua tài sản', child_spend: 'Chi cho con'
 };
 
@@ -3472,6 +3556,7 @@ function nfSetChildPassword(me, body) {
     syncCacheRevs: syncCacheRevs,
     resetRowIndex: resetRowIndex,
     clearSections: clearSections,
-    buildSearchText: nfBuildSearchText
+    buildSearchText: nfBuildSearchText,
+    creditCycle: nfCardCycle
   };
 }

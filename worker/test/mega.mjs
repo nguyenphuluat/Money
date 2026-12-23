@@ -669,6 +669,64 @@ async function cardSection() {
   await call({ action: 'deleteExpense', token: tokenL, id: 'mx-card2-1' });
   if (saved2) await call({ action: 'deleteCreditCard', token: tokenL, cardId: saved2.id });
 
+  // Kỳ sao kê theo statementDay + hoàn tiền CR (số âm) + trả sao kê theo kỳ.
+  const cycleCardRes = await call({ action: 'saveCreditCard', token: tokenL, bank: 'CycleTest', name: 'Kỳ sao kê', last4: '2121', statementDay: 21, dueDay: 10 });
+  const cycleCardId = cycleCardRes && cycleCardRes.card && cycleCardRes.card.id;
+  t('tạo thẻ kiểm tra kỳ sao kê', cycleCardRes.ok === true && !!cycleCardId, cycleCardRes.error || '');
+  const cycleRows = [
+    { id: 'mx-cyc-a', amount: 100000, purchasedAt: '2026-11-20' },
+    { id: 'mx-cyc-b', amount: 200000, purchasedAt: '2026-11-21' },
+    { id: 'mx-cyc-c', amount: 300000, purchasedAt: '2026-12-20' },
+    { id: 'mx-cyc-d', amount: 400000, purchasedAt: '2026-12-21' }
+  ];
+  for (const cr of cycleRows) {
+    await call({ action: 'addExpense', token: tokenL, id: cr.id, title: 'Kỳ ' + cr.id, amount: cr.amount, category: 'shopping', reason: 'test kỳ' });
+    await call({ action: 'approve', token: tokenT, id: cr.id });
+    await call({ action: 'purchase', token: tokenL, id: cr.id, paymentMethod: 'credit', cardId: cycleCardId });
+    await call({ action: 'updateExpense', token: tokenL, id: cr.id, title: 'Kỳ ' + cr.id, amount: cr.amount, category: 'shopping', reason: 'test kỳ', paymentMethod: 'credit', cardId: cycleCardId, purchasedAt: cr.purchasedAt });
+  }
+  const refundRes = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-cr1', cardId: cycleCardId, title: 'Hoàn Shopee', amount: 50000, date: '2026-11-25' });
+  t('ghi hoàn tiền CR vào đúng kỳ', refundRes.ok === true && refundRes.amount === -50000 && refundRes.cycle === '2026-12-21' && refundRes.id === 'mx-cyc-cr1', JSON.stringify(refundRes).slice(0, 180));
+  const refundNoTitle = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-crbad1', cardId: cycleCardId, title: '', amount: 1000, date: '2026-11-25' });
+  t('hoàn tiền thiếu nội dung -> bị chặn', refundNoTitle.ok !== true);
+  const refundZero = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-crbad2', cardId: cycleCardId, title: 'Hoàn 0', amount: 0, date: '2026-11-25' });
+  t('hoàn tiền số tiền 0 -> bị chặn', refundZero.ok !== true);
+  const refundGhost = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-crbad3', cardId: 'card-khong-co', title: 'Hoàn', amount: 1000, date: '2026-11-25' });
+  t('hoàn tiền thẻ không tồn tại -> bị chặn', refundGhost.ok !== true);
+  const refundDup = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-cr1', cardId: cycleCardId, title: 'Hoàn Shopee', amount: 50000, date: '2026-11-25' });
+  t('ghi hoàn tiền trùng id -> duplicate:true', refundDup.ok === true && refundDup.duplicate === true, JSON.stringify(refundDup).slice(0, 100));
+  const editRefund = await call({ action: 'updateExpense', token: tokenL, id: 'mx-cyc-cr1', title: 'Sửa', amount: 1000, category: 'other', reason: 'x' });
+  t('không sửa trực tiếp khoản hoàn tiền thẻ', editRefund.ok !== true, editRefund.error || '');
+  const unpurchaseRefund = await call({ action: 'unpurchaseExpense', token: tokenL, id: 'mx-cyc-cr1' });
+  t('không chuyển hoàn tiền thẻ thành chưa mua', unpurchaseRefund.ok !== true, unpurchaseRefund.error || '');
+  const cycSumRes = await call({ action: 'summary', token: tokenL, month: CM });
+  const cycList = (cycSumRes.cardCycles && cycSumRes.cardCycles[cycleCardId]) || [];
+  const cycMap = {};
+  cycList.forEach(function (c) { cycMap[c.key] = c; });
+  t('summary cardCycles có đủ 3 kỳ', cycList.length === 3 && !!cycMap['2026-11-21'] && !!cycMap['2026-12-21'] && !!cycMap['2027-01-21'], JSON.stringify(cycList).slice(0, 260));
+  t('kỳ 21/11 gồm 21/10–20/11', !!cycMap['2026-11-21'] && cycMap['2026-11-21'].start === '2026-10-21' && cycMap['2026-11-21'].end === '2026-11-20' && cycMap['2026-11-21'].unpaid === 100000 && cycMap['2026-11-21'].unpaidCount === 1, JSON.stringify(cycMap['2026-11-21']));
+  t('kỳ 21/12 gồm 21/11–20/12 và trừ CR', !!cycMap['2026-12-21'] && cycMap['2026-12-21'].start === '2026-11-21' && cycMap['2026-12-21'].end === '2026-12-20' && cycMap['2026-12-21'].unpaid === 450000 && cycMap['2026-12-21'].unpaidCount === 3, JSON.stringify(cycMap['2026-12-21']));
+  t('kỳ 21/01/2027 gồm 21/12–20/01', !!cycMap['2027-01-21'] && cycMap['2027-01-21'].start === '2026-12-21' && cycMap['2027-01-21'].end === '2027-01-20' && cycMap['2027-01-21'].unpaid === 400000 && cycMap['2027-01-21'].unpaidCount === 1, JSON.stringify(cycMap['2027-01-21']));
+  t('summary.cards tổng nợ thẻ theo kỳ (có CR)', cycSumRes.cards && cycSumRes.cards[cycleCardId] === 950000, JSON.stringify(cycSumRes.cards));
+  const payCycle = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: '2026-12-21', date: TODAY_BKK });
+  t('trả sao kê theo kỳ chỉ trừ khoản trong kỳ (net CR)', payCycle.ok === true && payCycle.count === 3 && payCycle.amount === 450000 && payCycle.cycle === '2026-12-21', JSON.stringify(payCycle).slice(0, 160));
+  const sumAfterPay = await call({ action: 'summary', token: tokenL, month: CM });
+  const cycAfter = {};
+  ((sumAfterPay.cardCycles && sumAfterPay.cardCycles[cycleCardId]) || []).forEach(function (c) { cycAfter[c.key] = c; });
+  t('sau trả kỳ 21/12: kỳ đó hết nợ, các kỳ khác giữ nguyên', !!cycAfter['2026-12-21'] && cycAfter['2026-12-21'].unpaid === 0 && cycAfter['2026-12-21'].paid === 450000 && cycAfter['2026-12-21'].paidCount === 3 && cycAfter['2026-12-21'].paidAt === TODAY_BKK && !!cycAfter['2026-11-21'] && cycAfter['2026-11-21'].unpaid === 100000 && !!cycAfter['2027-01-21'] && cycAfter['2027-01-21'].unpaid === 400000, JSON.stringify(cycAfter).slice(0, 350));
+  t('tổng chưa trả còn 500k sau trả kỳ', sumAfterPay.cards && sumAfterPay.cards[cycleCardId] === 500000 && sumAfterPay.cardsPaid && sumAfterPay.cardsPaid[cycleCardId] === 450000, JSON.stringify({ cards: sumAfterPay.cards, paid: sumAfterPay.cardsPaid }));
+  const payOld = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: '2026-11-21', date: TODAY_BKK });
+  const payNew = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: '2027-01-21', date: TODAY_BKK });
+  t('trả các kỳ còn lại đúng số tiền', payOld.ok === true && payOld.count === 1 && payOld.amount === 100000 && payNew.ok === true && payNew.count === 1 && payNew.amount === 400000, JSON.stringify({ payOld: payOld, payNew: payNew }).slice(0, 240));
+  const payBadCycle = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: 'bad-cycle', date: TODAY_BKK });
+  t('cycle sai định dạng -> bị chặn', payBadCycle.ok !== true);
+  for (const cr of cycleRows) await call({ action: 'deleteExpense', token: tokenL, id: cr.id });
+  await call({ action: 'deleteExpense', token: tokenL, id: 'mx-cyc-cr1' });
+  if (cycleCardId) {
+    const delCycleCard = await call({ action: 'deleteCreditCard', token: tokenL, cardId: cycleCardId });
+    t('dọn thẻ kiểm tra kỳ sao kê', delCycleCard.ok === true, delCycleCard.error || '');
+  }
+
   const delUsed = await call({ action: 'deleteCreditCard', token: tokenL, cardId: 'card-1' });
   t('xoá thẻ đã có khoản chi gắn vào -> bị chặn', delUsed.ok !== true, delUsed.error || '');
   const delGhost = await call({ action: 'deleteCreditCard', token: tokenL, cardId: 'card-khong-co' });

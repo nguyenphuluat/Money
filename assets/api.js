@@ -671,6 +671,10 @@ export function deleteCreditCard(id) {
   return post('deleteCreditCard', { id: id });
 }
 
-export function payCreditCardStatement(cardId, date) {
-  return post('payCreditCardStatement', { cardId: cardId, date: date });
+export function payCreditCardStatement(cardId, date, cycle) {
+  return post('payCreditCardStatement', { cardId: cardId, date: date, cycle: cycle || '' });
+}
+
+export function addCardCredit(values) {
+  return post('addCardCredit', values);
 }

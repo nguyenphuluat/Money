@@ -57,7 +57,7 @@ export function install(ctx) {
         spend: spend.reduce(function (s, e) { return s + e.amount; }, 0),
         debt: debt.reduce(function (s, e) { return s + e.amount; }, 0),
         countIn: realIncome.length,
-        countOut: spend.length,
+        countOut: spend.filter(function (e) { return e.category !== 'card_refund'; }).length,
         incomeBy: incomeBy,
         spendBy: spendBy,
         flows: flows
@@ -98,7 +98,7 @@ export function install(ctx) {
       return Object.keys(map).map(function (id) {
         var meta = categoryMeta(id, kind);
         return { id: id, label: meta.label, color: meta.color, value: map[id] };
-      }).filter(function (r) { return r.value > 0; })
+      }).filter(function (r) { return Math.abs(Number(r.value) || 0) > 0.5; })
         .sort(function (a, b) { return b.value - a.value; });
     }
 
@@ -107,12 +107,15 @@ export function install(ctx) {
       if (!rows.length) {
         body = '<p class="section-empty">' + esc(emptyText) + '</p>';
       } else {
+        var positiveTotal = rows.reduce(function (s, r) { return r.value > 0 ? s + r.value : s; }, 0);
         body = '<div class="report-breakdown">' + rows.map(function (r) {
-          var pct = total ? Math.round(r.value / total * 100) : 0;
+          var value = Number(r.value) || 0;
+          var pct = positiveTotal ? Math.round(value / positiveTotal * 100) : 0;
+          var width = Math.max(0, Math.min(100, pct));
           return '<div class="report-break-row"><div class="report-break-head">' +
             '<span class="report-break-name"><span class="cat-dot" style="background:' + r.color + '"></span>' + esc(r.label) + '</span>' +
-            '<span class="report-break-value">' + money(r.value) + ' <small>' + pct + '%</small></span></div>' +
-            '<div class="report-break-bar"><span style="width:' + pct + '%;background:' + r.color + '"></span></div></div>';
+            '<span class="report-break-value">' + (value < 0 ? signedMoney(value) : money(value)) + ' <small>' + pct + '%</small></span></div>' +
+            '<div class="report-break-bar"><span style="width:' + width + '%;background:' + r.color + '"></span></div></div>';
         }).join('') + '</div>';
       }
       return '<div class="card card-pad report-card"><div class="report-card-head"><h3 class="report-card-title">' + esc(title) + '</h3>' +
@@ -127,7 +130,7 @@ export function install(ctx) {
 
   function budgetSection(key) {
       var map = budgetMap();
-      var categories = Object.keys(map).filter(function (c) { return map[c] > 0; });
+      var categories = Object.keys(map).filter(function (c) { return map[c] > 0 && c !== 'card_refund'; });
       var head = '<div class="section-head"><h2 class="section-title">Ngân sách tháng</h2>' +
         '<button class="section-link" type="button" data-act="edit-budgets">' + (categories.length ? 'Sửa' : 'Đặt ngân sách') + '</button></div>';
 
@@ -337,7 +340,7 @@ export function install(ctx) {
       var wrap = $('#budgetRows');
       if (!wrap) return;
       var map = budgetMap();
-      wrap.innerHTML = EXPENSE_CATEGORIES.filter(function (c) { return c.group === 'spend'; }).map(function (c) {
+      wrap.innerHTML = EXPENSE_CATEGORIES.filter(function (c) { return c.group === 'spend' && c.id !== 'card_refund'; }).map(function (c) {
         return '<label class="budget-edit-row"><span class="budget-edit-name">' +
           '<span class="cat-dot" style="background:' + c.color + '"></span>' + esc(c.label) + '</span>' +
           '<span class="budget-input-wrap"><input class="input budget-input" data-cat="' + c.id + '" inputmode="numeric" autocomplete="off" ' +
