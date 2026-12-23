@@ -487,6 +487,55 @@ async function expenseSection() {
   const unbuy2 = await call({ action: 'unpurchaseExpense', token: tokenL, id: 'mx-life-1' });
   t('unpurchase lại khi chưa mua -> bị chặn', unbuy2.ok !== true);
 
+  // Ngày tính chi tiêu khi mua: tiền mặt mặc định ngày mua, thẻ mặc định ngày yêu cầu; vẫn đổi được.
+  const dateCardRes = await call({ action: 'saveCreditCard', token: tokenL, bank: 'DateTest', name: 'Visa', last4: '2468' });
+  const dateCardId = dateCardRes && dateCardRes.card && dateCardRes.card.id;
+  await call({ action: 'addExpense', token: tokenL, id: 'mx-date-cash', title: 'Ngày mua TM', amount: 1000, category: 'food', reason: 'x' });
+  await call({ action: 'approve', token: tokenT, id: 'mx-date-cash' });
+  const dateList1 = await call({ action: 'list', token: tokenL });
+  const cashRow = (dateList1.expenses || []).find(function (x) { return x.id === 'mx-date-cash'; });
+  const cashBuy = await call({ action: 'purchase', token: tokenL, id: 'mx-date-cash', paymentMethod: 'cash' });
+  t('mua tiền mặt mặc định tính ngày mua (không lấy ngày yêu cầu)', cashBuy.ok === true && cashBuy.dateType === 'purchase' && !!cashRow && cashBuy.purchasedAt !== cashRow.created, JSON.stringify(cashBuy).slice(0, 140));
+  await call({ action: 'deleteExpense', token: tokenL, id: 'mx-date-cash' });
+
+  await call({ action: 'addExpense', token: tokenL, id: 'mx-date-reqcash', title: 'Ngày yêu cầu TM', amount: 1000, category: 'food', reason: 'x' });
+  await call({ action: 'approve', token: tokenT, id: 'mx-date-reqcash' });
+  const dateList2 = await call({ action: 'list', token: tokenL });
+  const reqCashRow = (dateList2.expenses || []).find(function (x) { return x.id === 'mx-date-reqcash'; });
+  const reqCashBuy = await call({ action: 'purchase', token: tokenL, id: 'mx-date-reqcash', paymentMethod: 'cash', dateType: 'request' });
+  t('mua tiền mặt chọn đổi sang ngày yêu cầu', reqCashBuy.ok === true && reqCashBuy.dateType === 'request' && !!reqCashRow && reqCashBuy.purchasedAt === reqCashRow.created, JSON.stringify(reqCashBuy).slice(0, 140));
+  await call({ action: 'deleteExpense', token: tokenL, id: 'mx-date-reqcash' });
+
+  await call({ action: 'addExpense', token: tokenL, id: 'mx-date-credit', title: 'Ngày yêu cầu thẻ', amount: 2000, category: 'food', reason: 'x' });
+  await call({ action: 'approve', token: tokenT, id: 'mx-date-credit' });
+  const dateList3 = await call({ action: 'list', token: tokenL });
+  const creditRow = (dateList3.expenses || []).find(function (x) { return x.id === 'mx-date-credit'; });
+  const creditBuy = await call({ action: 'purchase', token: tokenL, id: 'mx-date-credit', paymentMethod: 'credit', cardId: dateCardId });
+  t('mua bằng thẻ mặc định tính ngày yêu cầu', creditBuy.ok === true && creditBuy.dateType === 'request' && !!creditRow && creditBuy.purchasedAt === creditRow.created, JSON.stringify(creditBuy).slice(0, 140));
+  await call({ action: 'deleteExpense', token: tokenL, id: 'mx-date-credit' });
+
+  await call({ action: 'addExpense', token: tokenL, id: 'mx-date-purchasecredit', title: 'Ngày mua thẻ', amount: 3000, category: 'food', reason: 'x' });
+  await call({ action: 'approve', token: tokenT, id: 'mx-date-purchasecredit' });
+  const dateList4 = await call({ action: 'list', token: tokenL });
+  const pCreditRow = (dateList4.expenses || []).find(function (x) { return x.id === 'mx-date-purchasecredit'; });
+  const pCreditBuy = await call({ action: 'purchase', token: tokenL, id: 'mx-date-purchasecredit', paymentMethod: 'credit', cardId: dateCardId, dateType: 'purchase' });
+  t('mua bằng thẻ chọn đổi sang ngày mua', pCreditBuy.ok === true && pCreditBuy.dateType === 'purchase' && !!pCreditRow && pCreditBuy.purchasedAt !== pCreditRow.created, JSON.stringify(pCreditBuy).slice(0, 140));
+  await call({ action: 'deleteExpense', token: tokenL, id: 'mx-date-purchasecredit' });
+
+  await call({ action: 'addExpense', token: tokenL, id: 'mx-date-bad', title: 'Ngày sai', amount: 1000, category: 'food', reason: 'x' });
+  await call({ action: 'approve', token: tokenT, id: 'mx-date-bad' });
+  const badDateBuy = await call({ action: 'purchase', token: tokenL, id: 'mx-date-bad', paymentMethod: 'cash', dateType: 'hom-nay' });
+  t('dateType bịa -> bị chặn', badDateBuy.ok !== true, badDateBuy.error || '');
+  await call({ action: 'deleteExpense', token: tokenL, id: 'mx-date-bad' });
+
+  await call({ action: 'addExpense', token: tokenT, id: 'mx-date-urgent', title: 'Ngày yêu cầu gấp', amount: 4000, category: 'food', reason: 'x' });
+  const dateList5 = await call({ action: 'list', token: tokenL });
+  const urgRow = (dateList5.expenses || []).find(function (x) { return x.id === 'mx-date-urgent'; });
+  const urgBuyDate = await call({ action: 'urgentPurchase', token: tokenT, id: 'mx-date-urgent', paymentMethod: 'credit', cardId: dateCardId });
+  t('chi gấp bằng thẻ mặc định tính ngày yêu cầu', urgBuyDate.ok === true && urgBuyDate.dateType === 'request' && !!urgRow && urgBuyDate.purchasedAt === urgRow.created, JSON.stringify(urgBuyDate).slice(0, 140));
+  await call({ action: 'deleteExpense', token: tokenL, id: 'mx-date-urgent' });
+  if (dateCardId) await call({ action: 'deleteCreditCard', token: tokenL, cardId: dateCardId });
+
   // sửa khoản: ch� người gửi (trạng thái pending)
   await call({ action: 'addExpense', token: tokenL, id: 'mx-edit-1', title: 'Sửa thử', amount: 100000, category: 'food', reason: 'goc' });
   const editByOther = await call({ action: 'updateExpense', token: tokenT, id: 'mx-edit-1', title: 'Nguoi khac sua', amount: 1, category: 'food', reason: 'x' });

@@ -1380,21 +1380,37 @@ function nfPaymentPatch(body) {
   return { paymentMethod: 'credit', cardId: str(card.id), cardPaidAt: '' };
 }
 
+function nfPurchaseMoment(row, pay, body) {
+  // 'request': tính chi tiêu vào ngày tạo yêu cầu; 'purchase': ngày bấm xác nhận mua.
+  // Mặc định tiền mặt = ngày mua, thẻ tín dụng = ngày yêu cầu; UI vẫn cho đổi.
+  var dateType = str(body.dateType);
+  if (dateType && dateType !== 'purchase' && dateType !== 'request') {
+    throw new Error('Cách tính ngày không hợp lệ.');
+  }
+  if (!dateType) dateType = pay.paymentMethod === 'credit' ? 'request' : 'purchase';
+  if (dateType === 'request') {
+    var created = isoValue(row.created);
+    if (created) return { purchasedAt: created, dateType: 'request' };
+    return { purchasedAt: nowIso(), dateType: 'purchase' };
+  }
+  return { purchasedAt: nowIso(), dateType: 'purchase' };
+}
+
 function doPurchase(me, body) {
   var row = findExpense(body.id);
   if (!row) throw new Error('Yêu cầu không còn tồn tại.');
   if (str(row.status) !== 'approved') throw new Error('Chỉ ghi nhận đã mua khi yêu cầu đã được duyệt.');
 
-  var purchasedAt = nowIso();
   var pay = nfPaymentPatch(body);
+  var moment = nfPurchaseMoment(row, pay, body);
   updateById('expenses', body.id, {
     status: 'purchased',
-    purchasedAt: purchasedAt,
+    purchasedAt: moment.purchasedAt,
     paymentMethod: pay.paymentMethod,
     cardId: pay.cardId,
     cardPaidAt: pay.cardPaidAt
   });
-  return { ok: true, purchasedAt: purchasedAt, paymentMethod: pay.paymentMethod, cardId: pay.cardId, cardPaidAt: pay.cardPaidAt };
+  return { ok: true, purchasedAt: moment.purchasedAt, dateType: moment.dateType, paymentMethod: pay.paymentMethod, cardId: pay.cardId, cardPaidAt: pay.cardPaidAt };
 }
 
 function doUnpurchaseExpense(me, body) {
@@ -1453,9 +1469,10 @@ function doUrgentPurchase(me, body) {
 
   var urgentAt = nowIso();
   var pay = nfPaymentPatch(body);
+  var moment = nfPurchaseMoment(row, pay, body);
   updateById('expenses', body.id, {
     status: 'purchased',
-    purchasedAt: urgentAt,
+    purchasedAt: moment.purchasedAt,
     urgent: '1',
     urgentAt: urgentAt,
     urgentBy: me.id,
@@ -1467,7 +1484,7 @@ function doUrgentPurchase(me, body) {
     cardPaidAt: pay.cardPaidAt,
     agreed: JSON.stringify(agreed)
   });
-  return { ok: true, purchasedAt: urgentAt, urgentAt: urgentAt, paymentMethod: pay.paymentMethod, cardId: pay.cardId, cardPaidAt: pay.cardPaidAt };
+  return { ok: true, purchasedAt: moment.purchasedAt, urgentAt: urgentAt, dateType: moment.dateType, paymentMethod: pay.paymentMethod, cardId: pay.cardId, cardPaidAt: pay.cardPaidAt };
 }
 
 function doUrgentAck(me, body) {

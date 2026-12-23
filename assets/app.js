@@ -4501,6 +4501,17 @@ import * as api from './api.js';
         return '<option value="' + esc(c.id) + '">' + esc(cardLabel(c)) + (c.name ? ' · ' + esc(c.name) : '') + '</option>';
       }).join('') +
       '<option value="__new">+ Thêm thẻ mới…</option></select></div>' +
+      '<div class="field" id="purchaseDateWrap" hidden><span>Tính chi tiêu vào ngày</span>' +
+      '<select class="input" id="purchaseDateType" hidden>' +
+      '<option value="purchase" selected>Ngày mua</option>' +
+      '<option value="request">Ngày yêu cầu</option></select>' +
+      '<div class="seg" data-seg-for="purchaseDateType" role="group" aria-label="Tính chi tiêu vào ngày">' +
+      '<button type="button" class="seg-btn loan-type-btn" data-set-select="purchaseDateType" data-value="purchase" aria-pressed="true">' +
+      '<span class="loan-type-label">Ngày mua</span><span class="loan-type-sub">Hôm nay · ' + fmtDate(new Date().toISOString()) + '</span></button>' +
+      '<button type="button" class="seg-btn loan-type-btn" data-set-select="purchaseDateType" data-value="request" aria-pressed="false">' +
+      '<span class="loan-type-label">Ngày yêu cầu</span><span class="loan-type-sub">Tạo lúc · ' + fmtDate(e.created) + '</span></button>' +
+      '</div>' +
+      '<p class="field-hint" id="purchaseDateHint">Mặc định: tiền mặt tính ngày mua, thẻ tín dụng tính ngày yêu cầu. Có thể bấm đổi lại.</p></div>' +
       '<p class="purchase-note" id="purchaseCreditNote" hidden>Trả bằng thẻ: số dư chưa trừ. Chỉ khi bạn xác nhận đã trả sao kê của thẻ, số dư mới giảm.</p>' +
       (urgentMode
         ? '<p class="purchase-warn is-urgent">' + icon('bolt', 16) +
@@ -5062,6 +5073,7 @@ import * as api from './api.js';
       if (urgSeg) urgSeg.focus();
       return;
     }
+    if (!ensurePurchaseDateType(pay)) return;
     if (pay.paymentMethod === 'credit') {
       if (!pay.cardId) { markFieldError($('#purchaseCard'), 'Chọn thẻ tín dụng.'); $('#purchaseCard').focus(); return; }
       if (pay.cardId === '__new') {
@@ -5087,9 +5099,10 @@ import * as api from './api.js';
         e.paymentMethod = res.paymentMethod || pay.paymentMethod;
         e.cardId = res.cardId || pay.cardId || '';
         e.cardPaidAt = res.cardPaidAt || '';
+        var urgBasisLabel = res.dateType === 'request' ? ' · tính theo ngày yêu cầu' : '';
         toast(e.paymentMethod === 'credit'
-          ? 'Đã chi gấp bằng thẻ · chờ xác nhận & trả sao kê'
-          : 'Đã chi gấp · chờ ' + (other ? nameOf(other) : 'người còn lại') + ' xác nhận');
+          ? 'Đã chi gấp bằng thẻ' + urgBasisLabel + ' · chờ xác nhận & trả sao kê'
+          : 'Đã chi gấp' + urgBasisLabel + ' · chờ ' + (other ? nameOf(other) : 'người còn lại') + ' xác nhận');
         afterMutation();
       } catch (err) {
         fail(err);
@@ -5171,8 +5184,22 @@ import * as api from './api.js';
   function purchasePaymentChoice() {
     var methodEl = document.getElementById('purchaseMethod');
     var cardEl = document.getElementById('purchaseCard');
+    var dateEl = document.getElementById('purchaseDateType');
     var method = methodEl && (methodEl.value === 'cash' || methodEl.value === 'credit') ? methodEl.value : '';
-    return { paymentMethod: method, cardId: method === 'credit' && cardEl ? cardEl.value : '' };
+    var dateType = dateEl && (dateEl.value === 'purchase' || dateEl.value === 'request') ? dateEl.value : '';
+    return {
+      paymentMethod: method,
+      cardId: method === 'credit' && cardEl ? cardEl.value : '',
+      dateType: dateType
+    };
+  }
+
+  function ensurePurchaseDateType(pay) {
+    if (pay.dateType === 'purchase' || pay.dateType === 'request') return true;
+    markFieldError($('#purchaseDateType'), 'Chọn ngày tính chi tiêu.');
+    var seg = document.querySelector('[data-seg-for="purchaseDateType"] .seg-btn');
+    if (seg) seg.focus();
+    return false;
   }
 
   function confirmBuy(id, button) {
@@ -5186,6 +5213,7 @@ import * as api from './api.js';
       if (paySeg) paySeg.focus();
       return;
     }
+    if (!ensurePurchaseDateType(pay)) return;
     if (pay.paymentMethod === 'credit') {
       if (!pay.cardId) { markFieldError($('#purchaseCard'), 'Chọn thẻ tín dụng.'); $('#purchaseCard').focus(); return; }
       if (pay.cardId === '__new') {
@@ -5204,9 +5232,10 @@ import * as api from './api.js';
         e.paymentMethod = res.paymentMethod || pay.paymentMethod;
         e.cardId = res.cardId || pay.cardId || '';
         e.cardPaidAt = res.cardPaidAt || '';
+        var basisLabel = res.dateType === 'request' ? ' · tính theo ngày yêu cầu' : '';
         toast(e.paymentMethod === 'credit'
-          ? 'Đã ghi trả bằng thẻ · chưa trừ số dư, sẽ trừ khi trả sao kê'
-          : 'Đã ghi nhận chi tiêu · số dư đã cập nhật');
+          ? 'Đã ghi trả bằng thẻ' + basisLabel + ' · chưa trừ số dư, sẽ trừ khi trả sao kê'
+          : 'Đã ghi nhận chi tiêu' + basisLabel + ' · số dư đã cập nhật');
         afterMutation();
       } catch (err) { fail(err); }
     });
@@ -6171,6 +6200,15 @@ import * as api from './api.js';
         var isCredit = ev.target.value === 'credit';
         if (wrap) wrap.hidden = !isCredit;
         if (note) note.hidden = !isCredit;
+        var dateWrap = document.getElementById('purchaseDateWrap');
+        var dateSel = document.getElementById('purchaseDateType');
+        var methodPicked = ev.target.value === 'cash' || ev.target.value === 'credit';
+        if (dateWrap) dateWrap.hidden = !methodPicked;
+        if (methodPicked && dateSel) {
+          dateSel.value = isCredit ? 'request' : 'purchase';
+          syncSegFor('purchaseDateType');
+          clearFieldError(dateSel);
+        }
         if (rowEl) rowEl.classList.toggle('is-dim', isCredit);
         if (amtEl) {
           var pAmt = 0;
