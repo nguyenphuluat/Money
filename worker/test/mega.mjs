@@ -1221,6 +1221,15 @@ async function budgetSection() {
   eq('ngân sách food đã lưu', foodBudget && Number(foodBudget.amount), 6000000);
   const rename = await call({ action: 'saveMember', token: tokenL, id: 'thuong', name: 'Thương MX' });
   t('đổi tên thành viên ok', rename.ok === true, rename.error || '');
+  const avSave = await call({ action: 'saveMember', token: tokenL, name: 'Luật', avatar: '175-ty-chuot-ngoc' });
+  t('lưu ảnh đại diện ok', avSave.ok === true && avSave.member && avSave.member.avatar === '175-ty-chuot-ngoc', JSON.stringify(avSave).slice(0, 140));
+  const lstAv = await call({ action: 'list', token: tokenL, cursors: {} });
+  const avLuat = (lstAv.members || []).find(function (m) { return m.id === 'luat'; });
+  t('list.members trả avatar đã lưu', avLuat && avLuat.avatar === '175-ty-chuot-ngoc', JSON.stringify(avLuat));
+  const avBad = await call({ action: 'saveMember', token: tokenL, name: 'Luật', avatar: '../x' });
+  t('ảnh đại diện không hợp lệ bị chặn', avBad.ok === false, JSON.stringify(avBad).slice(0, 120));
+  const avClear = await call({ action: 'saveMember', token: tokenL, name: 'Luật', avatar: '' });
+  t('xoá ảnh đại diện về chữ cái đầu', avClear.ok === true && avClear.member && avClear.member.avatar === '', JSON.stringify(avClear).slice(0, 120));
   const restore = await call({ action: 'saveMember', token: tokenL, id: 'thuong', name: 'Thương' });
   t('khôi phục tên thành viên ok', restore.ok === true, restore.error || '');
   const ghostMember = await call({ action: 'saveMember', token: tokenL, id: 'member-ghost', name: 'Luật X' });

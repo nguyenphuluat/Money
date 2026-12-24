@@ -41,7 +41,7 @@ export function createBackend(host) {
  */
 
 var TABS = {
-  members: ['id', 'login', 'name', 'role', 'password', 'order'],
+  members: ['id', 'login', 'name', 'role', 'password', 'order', 'avatar'],
   incomes: ['id', 'amount', 'date', 'member', 'note', 'createdBy', 'createdAt',
             'category', 'loanId', 'assetId', 'childId', 'childRequestId'],
   expenses: ['id', 'title', 'amount', 'category', 'reason', 'requester', 'created',
@@ -752,7 +752,8 @@ function publicMember(row) {
     id: str(row.id),
     name: str(row.name) || 'Thành viên',
     role: str(row.role),
-    email: str(row.login)
+    email: str(row.login),
+    avatar: str(row.avatar)
   };
 }
 
@@ -2222,10 +2223,17 @@ function doSaveBudgets(me, body) {
 function doSaveMember(me, body) {
   var name = str(body.name).trim();
   if (!name) throw new Error('Nhập tên hiển thị.');
-  updateById('members', me.id, {
+  var patch = {
     name: safeText(name).slice(0, 40),
     role: safeText(str(body.role).trim()).slice(0, 20)
-  });
+  };
+  // Ảnh đại diện: chỉ nhận mã file an toàn (slug không dấu); bỏ trống = quay lại chữ cái đầu.
+  if (body.avatar !== undefined) {
+    var av = str(body.avatar).trim();
+    if (av && !/^[a-z0-9-]{1,80}$/.test(av)) throw new Error('Ảnh đại diện không hợp lệ.');
+    patch.avatar = av;
+  }
+  updateById('members', me.id, patch);
   return { ok: true, member: publicMember(memberById(me.id)) };
 }
 

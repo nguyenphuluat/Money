@@ -292,6 +292,11 @@ export class FamilyDB {
         if (nullCount === 0) this.setProp('SEARCHTEXT_READY', '1');
         else if (nullCount <= 50000) this.backfillSearchText(nullCount);
       }
+      // Cột ảnh đại diện cho members (bản cũ tự thêm cột, giữ nguyên dữ liệu).
+      const memberCols = this.sql.exec("SELECT name FROM pragma_table_info('members')").toArray().map(function (r) { return r.name; });
+      if (memberCols.indexOf('avatar') === -1) {
+        this.sql.exec('ALTER TABLE members ADD COLUMN "avatar" TEXT');
+      }
     } catch (e) { /* bỏ qua: searchReady() sẽ kiểm tra lại khi dùng */ }
     // Bảng FTS5 trigram cho tìm kiếm từ khóa: chỉ bật khi runtime hỗ trợ,
     // không hỗ trợ thì tự rơi về LIKE trên searchText.

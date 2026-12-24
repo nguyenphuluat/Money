@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <defs>
+    <radialGradient id="bg" cx="34%" cy="20%" r="96%">
+      <stop offset="0" stop-color="#8A4427"/>
+      <stop offset=".46" stop-color="#431D1D"/>
+      <stop offset="1" stop-color="#1B0A0E"/>
+    </radialGradient>
+    <radialGradient id="warm" cx="50%" cy="46%" r="52%">
+      <stop offset="0" stop-color="#FFE0A6" stop-opacity=".48"/>
+      <stop offset=".6" stop-color="#FFC06B" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#FFC06B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="skin" x1=".2" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#F8D2AA"/>
+      <stop offset=".55" stop-color="#E6B184"/>
+      <stop offset="1" stop-color="#C1855B"/>
+    </linearGradient>
+    <linearGradient id="skinDark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#DDA57A"/>
+      <stop offset="1" stop-color="#B4764B"/>
+    </linearGradient>
+    <linearGradient id="hair" x1=".2" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#3A2A28"/>
+      <stop offset=".5" stop-color="#1B1210"/>
+      <stop offset="1" stop-color="#0C0606"/>
+    </linearGradient>
+    <linearGradient id="shirt" x1=".1" y1="0" x2=".9" y2="1">
+      <stop offset="0" stop-color="#3E9C8D"/>
+      <stop offset=".55" stop-color="#1C6B63"/>
+      <stop offset="1" stop-color="#0C3C3C"/>
+    </linearGradient>
+    <linearGradient id="collar" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6BC3B2"/>
+      <stop offset="1" stop-color="#1F766C"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF2CB"/>
+      <stop offset=".48" stop-color="#E0AF63"/>
+      <stop offset="1" stop-color="#87531F"/>
+    </linearGradient>
+    <filter id="blur10" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <filter id="blur3" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#120407" flood-opacity=".55"/>
+    </filter>
+  </defs>
+  <rect width="240" height="240" fill="url(#bg)"/>
+  <circle cx="120" cy="120" r="104" fill="url(#warm)"/>
+  <circle cx="60" cy="48" r="72" fill="#FFD28A" opacity=".12" filter="url(#blur10)"/>
+  <circle cx="184" cy="168" r="54" fill="#5CC7B5" opacity=".1" filter="url(#blur10)"/>
+  <g opacity=".55">
+    <circle cx="42" cy="70" r="1.3" fill="#FFE9BC"/>
+    <circle cx="204" cy="48" r="1.2" fill="#FFE9BC"/>
+    <circle cx="208" cy="112" r="1" fill="#FFE9BC"/>
+    <path d="M190 136 l1.2 3 3 1.2 -3 1.2 -1.2 3 -1.2 -3 -3 -1.2 3 -1.2Z" opacity=".8"/>
+  </g>
+  <g filter="url(#drop)">
+    <path d="M48 240 C52 210 78 196 104 190 L120 202 L136 190 C162 196 188 210 192 240Z" fill="url(#shirt)"/>
+    <path d="M104 190 L120 204 L112 216 L94 200Z" fill="url(#collar)"/>
+    <path d="M136 190 L120 204 L128 216 L146 200Z" fill="url(#collar)"/>
+    <path d="M120 204 L114 240 L126 240Z" fill="#0B3233" opacity=".7"/>
+    <circle cx="121" cy="224" r="2.2" fill="#E9C986"/>
+    <circle cx="121" cy="232" r="2.2" fill="#E9C986" opacity=".8"/>
+    <path d="M106 184 L106 200 C106 208 114 210 120 202 C126 210 134 208 134 200 L134 184Z" fill="url(#skinDark)"/>
+    <ellipse cx="91" cy="130" rx="6" ry="9" fill="url(#skinDark)"/>
+    <ellipse cx="149" cy="130" rx="6" ry="9" fill="url(#skinDark)"/>
+    <path d="M92 122 C92 94 104 82 120 82 C136 82 148 94 148 122 C148 150 136 168 120 168 C104 168 92 150 92 122Z" fill="url(#skin)"/>
+    <path d="M90 118 C88 92 100 74 120 74 C140 74 152 92 150 118 C148 108 142 102 136 100 C128 104 112 104 104 100 C98 102 92 108 90 118Z" fill="url(#hair)"/>
+    <path d="M100 86 C110 78 128 78 140 86 C130 84 112 84 100 86Z" fill="#5A403A" opacity=".65"/>
+    <path d="M102 98 C106 90 112 86 118 88 M126 88 C134 90 140 96 144 104" fill="none" stroke="#4A332E" stroke-width="1.3" stroke-linecap="round" opacity=".8"/>
+    <g fill="none" stroke="#3B2A22" stroke-width="1.7" stroke-linecap="round">
+      <path d="M103 116 C107 113 113 113 117 115"/>
+      <path d="M137 116 C133 113 127 113 123 115"/>
+    </g>
+    <g>
+      <ellipse cx="110" cy="126" rx="4.3" ry="4.8" fill="#2E211B"/>
+      <ellipse cx="130" cy="126" rx="4.3" ry="4.8" fill="#2E211B"/>
+      <circle cx="108.7" cy="124.4" r="1.6" fill="#FFFFFF"/>
+      <circle cx="128.7" cy="124.4" r="1.6" fill="#FFFFFF"/>
+      <circle cx="111.5" cy="127.6" r=".7" fill="#FFFFFF" opacity=".7"/>
+      <circle cx="131.5" cy="127.6" r=".7" fill="#FFFFFF" opacity=".7"/>
+    </g>
+    <path d="M120 130 C119 136 119 139 121 141" fill="none" stroke="#A66A48" stroke-width="1.3" stroke-linecap="round"/>
+    <path d="M113 150 C117 154 124 154 128 149" fill="none" stroke="#8E3F3C" stroke-width="1.7" stroke-linecap="round"/>
+    <path d="M113 150 C117 148 123 148 128 149" fill="none" stroke="#C07A61" stroke-width=".9" opacity=".6"/>
+    <ellipse cx="99" cy="139" rx="7" ry="4" fill="#C97A5A" opacity=".25" filter="url(#blur3)"/>
+    <ellipse cx="141" cy="139" rx="7" ry="4" fill="#C97A5A" opacity=".25" filter="url(#blur3)"/>
+    <path d="M103 162 C110 168 130 168 137 162 C130 174 110 174 103 162Z" fill="#8C5A3E" opacity=".15"/>
+  </g>
+  <g fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".36">
+    <path d="M28 214 C78 226 164 224 212 204"/>
+    <path d="M52 227 C100 234 148 232 188 221" opacity=".6"/>
+  </g>
+  <circle cx="120" cy="124" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".36"/>
+  <circle cx="120" cy="124" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
+  <circle cx="120" cy="120" r="112" fill="none" stroke="#FFF5DB" stroke-width=".7" opacity=".14"/>
+</svg>

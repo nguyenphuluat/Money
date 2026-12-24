@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <defs>
+    <radialGradient id="bg" cx="34%" cy="18%" r="96%">
+      <stop offset="0" stop-color="#76243B"/>
+      <stop offset=".48" stop-color="#3B1022"/>
+      <stop offset="1" stop-color="#17050E"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#FFF0C9" stop-opacity=".5"/>
+      <stop offset=".55" stop-color="#FFB5A0" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#FFB5A0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF2CB"/>
+      <stop offset=".48" stop-color="#E0AF63"/>
+      <stop offset="1" stop-color="#87531F"/>
+    </linearGradient>
+    <linearGradient id="goldSoft" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF8E2"/>
+      <stop offset=".5" stop-color="#FFF0C9"/>
+      <stop offset="1" stop-color="#B88744"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF7E0"/>
+      <stop offset=".4" stop-color="#FFF0C9"/>
+      <stop offset=".75" stop-color="#C8964C"/>
+      <stop offset="1" stop-color="#7A4A1A"/>
+    </linearGradient>
+    <linearGradient id="petal" x1=".2" y1="1" x2=".8" y2="0">
+      <stop offset="0" stop-color="#FFB5A0"/>
+      <stop offset=".55" stop-color="#FFF0C9"/>
+      <stop offset="1" stop-color="#FFF3EC"/>
+    </linearGradient>
+    <linearGradient id="petal2" x1=".2" y1="1" x2=".8" y2="0">
+      <stop offset="0" stop-color="#FFB5A0"/>
+      <stop offset=".6" stop-color="#9FE3D0"/>
+      <stop offset="1" stop-color="#FFF3EC"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9FE3D0"/>
+      <stop offset=".55" stop-color="#1A7868"/>
+      <stop offset="1" stop-color="#063B38"/>
+    </linearGradient>
+    <linearGradient id="leafDark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2E927E"/>
+      <stop offset="1" stop-color="#052D2D"/>
+    </linearGradient>
+    <radialGradient id="orb" cx="38%" cy="32%" r="72%">
+      <stop offset="0" stop-color="#FFFDF2"/>
+      <stop offset=".5" stop-color="#FFF0C9"/>
+      <stop offset="1" stop-color="#FFB5A0"/>
+    </radialGradient>
+    <radialGradient id="orbLight" cx="38%" cy="32%" r="72%">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset=".55" stop-color="#FFF3EC"/>
+      <stop offset="1" stop-color="#FFF0C9"/>
+    </radialGradient>
+    <linearGradient id="gradA" x1=".1" y1=".9" x2=".9" y2=".1">
+      <stop offset="0" stop-color="#FFB5A0"/>
+      <stop offset=".55" stop-color="#FFF0C9"/>
+      <stop offset="1" stop-color="#FFF3EC"/>
+    </linearGradient>
+    <linearGradient id="gradB" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9FE3D0"/>
+      <stop offset=".6" stop-color="#FFB5A0"/>
+      <stop offset="1" stop-color="#3B1022"/>
+    </linearGradient>
+    <linearGradient id="gradC" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF3EC"/>
+      <stop offset=".5" stop-color="#FFF0C9"/>
+      <stop offset="1" stop-color="#FFB5A0"/>
+    </linearGradient>
+    <radialGradient id="dark" cx="40%" cy="32%" r="74%">
+      <stop offset="0" stop-color="#4A5870"/>
+      <stop offset="1" stop-color="#0B111B"/>
+    </radialGradient>
+    <linearGradient id="woodO" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4A2814"/><stop offset=".55" stop-color="#A8683A"/><stop offset="1" stop-color="#E8B87A"/></linearGradient>
+    <linearGradient id="nonG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF0C9"/><stop offset=".45" stop-color="#EBC786"/><stop offset=".8" stop-color="#C99856"/><stop offset="1" stop-color="#8E5E2A"/></linearGradient>
+    <linearGradient id="jadeG" x1=".1" y1="0" x2=".9" y2="1"><stop offset="0" stop-color="#E9FBF3"/><stop offset=".35" stop-color="#8FE0C8"/><stop offset=".72" stop-color="#3EA98F"/><stop offset="1" stop-color="#0E5C51"/></linearGradient>
+    <radialGradient id="crystalG" cx="36%" cy="30%" r="74%"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".9"/><stop offset=".4" stop-color="#B9E9FF" stop-opacity=".65"/><stop offset="1" stop-color="#4A6EA8" stop-opacity=".55"/></radialGradient>
+    <linearGradient id="melonG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE08A"/><stop offset=".6" stop-color="#FFB45C"/><stop offset="1" stop-color="#E87A3C"/></linearGradient>
+    <radialGradient id="berryG" cx="36%" cy="30%" r="70%"><stop offset="0" stop-color="#8FA6FF"/><stop offset=".5" stop-color="#4A5CC9"/><stop offset="1" stop-color="#1E286E"/></radialGradient>
+    <linearGradient id="cheG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".25"/><stop offset=".5" stop-color="#FFFFFF" stop-opacity=".08"/><stop offset="1" stop-color="#FFFFFF" stop-opacity=".22"/></linearGradient>
+    <linearGradient id="stoneW" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F4EFE4"/><stop offset=".55" stop-color="#B8AC96"/><stop offset="1" stop-color="#5E5546"/></linearGradient>
+    <linearGradient id="brickG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8735A"/><stop offset=".5" stop-color="#B03A32"/><stop offset="1" stop-color="#5E1A1E"/></linearGradient>
+    <linearGradient id="sandG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE0A0"/><stop offset=".55" stop-color="#E8A85A"/><stop offset="1" stop-color="#A8662E"/></linearGradient>
+    <linearGradient id="sandG2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F2B86A"/><stop offset="1" stop-color="#8A4E26"/></linearGradient>
+    <linearGradient id="redThread" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF9A8A"/><stop offset=".5" stop-color="#E8454A"/><stop offset="1" stop-color="#8E1E2E"/></linearGradient>
+    <linearGradient id="skinS" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#FFE3C8"/><stop offset=".55" stop-color="#F2BE96"/><stop offset="1" stop-color="#D08E66"/></linearGradient>
+    <linearGradient id="redScarf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF7A6A"/><stop offset=".5" stop-color="#D9343E"/><stop offset="1" stop-color="#8E1626"/></linearGradient>
+    <radialGradient id="ink" cx="38%" cy="30%" r="74%"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".55" stop-color="#E8ECF2"/><stop offset="1" stop-color="#B9C2CE"/></radialGradient>
+    <filter id="blur10" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="10"/></filter>
+    <filter id="blur14" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="blur4" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="4"/></filter>
+    <filter id="blur3" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="7" stdDeviation="8" flood-color="#020A0A" flood-opacity=".55"/></filter>
+    <filter id="dropSm" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#020A0A" flood-opacity=".45"/></filter>
+    <filter id="sh" x="-35%" y="-35%" width="170%" height="180%"><feDropShadow dx="0" dy="7" stdDeviation="8" flood-color="#03070D" flood-opacity=".42"/></filter>
+    <filter id="shSm" x="-35%" y="-35%" width="170%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="3.4" flood-color="#03070D" flood-opacity=".32"/></filter>
+    <filter id="blur20" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="blur8" x="-45%" y="-45%" width="190%" height="190%"><feGaussianBlur stdDeviation="8"/></filter></defs>
+  <rect width="240" height="240" fill="url(#bg)"/>
+  <circle cx="165" cy="93" r="86" fill="url(#glow)"/><circle cx="47" cy="33" r="64" fill="#9FE3D0" opacity=".1" filter="url(#blur10)"/><circle cx="186" cy="169" r="54" fill="#FFB5A0" opacity=".1" filter="url(#blur10)"/><circle cx="158" cy="62" r="1.5" fill="#FFF3EC" opacity="0.45"/><circle cx="152" cy="40" r="1.2" fill="#FFF3EC" opacity="0.51"/><circle cx="127" cy="83" r="1.0" fill="#FFF3EC" opacity="0.69"/><circle cx="79" cy="146" r="1.4" fill="#FFF3EC" opacity="0.36"/><circle cx="54" cy="78" r="1.0" fill="#FFF3EC" opacity="0.71"/><circle cx="175" cy="69" r="1.2" fill="#FFF3EC" opacity="0.54"/><circle cx="192" cy="23" r="1.2" fill="#FFF3EC" opacity="0.56"/><path d="M123 113.74101222716271 l1.4 2.3 2.3 1.4 -2.3 1.4 -1.4 2.3 -1.4 -2.3 2.3 -1.4Z" fill="#FFF3EC" opacity=".7"/><path d="M100 110.49393179863691 l1.1 1.8 1.8 1.1 -1.8 1.1 -1.1 1.8 -1.1 -1.8 1.8 -1.1Z" fill="#FFF3EC" opacity=".7"/>
+  <circle cx="120" cy="112" r="94" fill="url(#glow)"/><g filter="url(#drop)" transform="rotate(-28 120 126)"><rect x="114" y="86" width="12" height="96" rx="5" fill="url(#woodO)"/><rect x="112" y="82" width="16" height="12" rx="4" fill="url(#gold)"/><path d="M114 178 C112 192 114 204 120 218 C126 204 128 192 126 178Z" fill="url(#dark)"/><path d="M116 182 C116 194 118 204 120 212" fill="none" stroke="#FFFFFF" stroke-width="1.2" opacity=".35"/><rect x="116" y="116" width="8" height="40" rx="3" fill="#FFFFFF" opacity=".12"/></g><g filter="url(#dropSm)"><ellipse cx="72" cy="190" rx="34" ry="14" fill="url(#dark)"/><ellipse cx="72" cy="186" rx="30" ry="11" fill="url(#gradB)"/><ellipse cx="68" cy="184" rx="14" ry="5" fill="#FFFFFF" opacity=".18"/></g><path d="M180 75 l1.7 3.3 3.3 1.7 -3.3 1.7 -1.7 3.3 -1.7 -3.3 3.3 -1.7Z" fill="#FFF4D2" opacity="0.8"/>
+  
+  <g fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".36">
+    <path d="M28 212 C78 226 164 224 212 202"/>
+    <path d="M52 226 C100 234 148 232 188 220" opacity=".6"/>
+  </g>
+  <circle cx="120" cy="124" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".38"/>
+  <circle cx="120" cy="124" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
+  <circle cx="120" cy="120" r="112" fill="none" stroke="#FFF5DB" stroke-width=".7" opacity=".14"/>
+</svg>

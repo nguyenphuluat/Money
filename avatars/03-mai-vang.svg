@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <defs>
+    <radialGradient id="bg" cx="32%" cy="18%" r="96%">
+      <stop offset="0" stop-color="#6A1733"/>
+      <stop offset=".5" stop-color="#3A0B1E"/>
+      <stop offset="1" stop-color="#16060D"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#FFD98B" stop-opacity=".5"/>
+      <stop offset=".6" stop-color="#FFB95C" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#FFB95C" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="petal" x1=".2" y1="1" x2=".8" y2="0">
+      <stop offset="0" stop-color="#D57E17"/>
+      <stop offset=".35" stop-color="#FFC64D"/>
+      <stop offset=".74" stop-color="#FFE9A6"/>
+      <stop offset="1" stop-color="#FFF9DE"/>
+    </linearGradient>
+    <linearGradient id="petalSmall" x1=".2" y1="1" x2=".8" y2="0">
+      <stop offset="0" stop-color="#E08B21"/>
+      <stop offset=".55" stop-color="#FFD66F"/>
+      <stop offset="1" stop-color="#FFF4C8"/>
+    </linearGradient>
+    <linearGradient id="branch" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#3B1B0B"/>
+      <stop offset=".55" stop-color="#7B4A20"/>
+      <stop offset="1" stop-color="#D8A35A"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF1C7"/>
+      <stop offset=".48" stop-color="#DFAB5C"/>
+      <stop offset="1" stop-color="#88511D"/>
+    </linearGradient>
+    <radialGradient id="core" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#FFF6D5"/>
+      <stop offset=".5" stop-color="#FFC14D"/>
+      <stop offset="1" stop-color="#B45508"/>
+    </radialGradient>
+    <filter id="blur12" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <filter id="blur3" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <filter id="drop" x="-35%" y="-35%" width="170%" height="170%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#13030A" flood-opacity=".55"/>
+    </filter>
+    <g id="blossom">
+      <g fill="url(#petal)" stroke="#FFF0BE" stroke-width=".5" stroke-opacity=".55">
+        <ellipse cx="0" cy="-26" rx="17" ry="24"/>
+        <ellipse cx="0" cy="-26" rx="17" ry="24" transform="rotate(72)"/>
+        <ellipse cx="0" cy="-26" rx="17" ry="24" transform="rotate(144)"/>
+        <ellipse cx="0" cy="-26" rx="17" ry="24" transform="rotate(216)"/>
+        <ellipse cx="0" cy="-26" rx="17" ry="24" transform="rotate(288)"/>
+      </g>
+      <g fill="#FFE7A6" opacity=".55">
+        <ellipse cx="0" cy="-29" rx="5" ry="13"/>
+        <ellipse cx="0" cy="-29" rx="5" ry="13" transform="rotate(72)"/>
+        <ellipse cx="0" cy="-29" rx="5" ry="13" transform="rotate(144)"/>
+        <ellipse cx="0" cy="-29" rx="5" ry="13" transform="rotate(216)"/>
+        <ellipse cx="0" cy="-29" rx="5" ry="13" transform="rotate(288)"/>
+      </g>
+      <circle cx="0" cy="0" r="8" fill="url(#core)"/>
+      <g fill="#FFF6D9">
+        <circle cx="0" cy="-11" r="1.7"/>
+        <circle cx="10.5" cy="-3.4" r="1.7"/>
+        <circle cx="6.5" cy="9" r="1.7"/>
+        <circle cx="-6.5" cy="9" r="1.7"/>
+        <circle cx="-10.5" cy="-3.4" r="1.7"/>
+        <circle cx="0" cy="0" r="2.1"/>
+      </g>
+    </g>
+  </defs>
+  <rect width="240" height="240" fill="url(#bg)"/>
+  <circle cx="122" cy="118" r="108" fill="url(#halo)"/>
+  <g opacity=".5">
+    <circle cx="48" cy="52" r="18" fill="#FFD37A" opacity=".16" filter="url(#blur12)"/>
+    <circle cx="196" cy="176" r="22" fill="#FFB3C7" opacity=".13" filter="url(#blur12)"/>
+    <circle cx="192" cy="44" r="1.6" fill="#FFE9BC"/>
+    <circle cx="34" cy="132" r="1.2" fill="#FFE9BC"/>
+    <circle cx="204" cy="110" r="1.1" fill="#FFE9BC"/>
+    <circle cx="56" cy="90" r="1" fill="#FFE9BC"/>
+  </g>
+  <circle cx="120" cy="124" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".34"/>
+  <circle cx="120" cy="124" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
+  <g filter="url(#drop)">
+    <path d="M10 226 C48 206 70 178 90 146 C108 118 120 88 156 58" fill="none" stroke="url(#branch)" stroke-width="7" stroke-linecap="round"/>
+    <path d="M11 226 C50 206 72 178 92 146 C110 118 122 88 156 58" fill="none" stroke="#F4C980" stroke-width="1.1" stroke-linecap="round" opacity=".36"/>
+    <path d="M92 144 C108 152 124 158 142 160" fill="none" stroke="url(#branch)" stroke-width="4.2" stroke-linecap="round"/>
+    <path d="M78 168 C64 158 54 148 42 142" fill="none" stroke="url(#branch)" stroke-width="4" stroke-linecap="round"/>
+    <path d="M122 106 C138 102 150 94 162 86" fill="none" stroke="url(#branch)" stroke-width="3.4" stroke-linecap="round"/>
+    <g transform="translate(132 114) scale(1.24)">
+      <use href="#blossom"/>
+    </g>
+    <g transform="translate(174 72) rotate(18) scale(.67)">
+      <use href="#blossom"/>
+    </g>
+    <g transform="translate(68 166) rotate(-22) scale(.62)">
+      <use href="#blossom"/>
+    </g>
+    <g transform="translate(104 84) rotate(30) scale(.45)">
+      <use href="#blossom"/>
+    </g>
+    <g transform="translate(152 158) rotate(-18) scale(.48)">
+      <use href="#blossom"/>
+    </g>
+    <g fill="url(#petalSmall)" filter="url(#blur3)" opacity=".8">
+      <circle cx="52" cy="128" r="5.5"/>
+      <circle cx="190" cy="118" r="4.6"/>
+      <circle cx="108" cy="46" r="4.2"/>
+      <circle cx="42" cy="198" r="4"/>
+    </g>
+  </g>
+  <g fill="#FFF4C9" opacity=".8">
+    <circle cx="148" cy="92" r="1.2"/>
+    <circle cx="116" cy="132" r="1"/>
+    <circle cx="166" cy="80" r=".9"/>
+  </g>
+  <path d="M174 40 C188 38 202 50 204 64" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".38"/>
+  <path d="M38 210 C90 222 164 218 212 200" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".28"/>
+  <circle cx="120" cy="120" r="112" fill="none" stroke="#FFF5DB" stroke-width=".7" opacity=".14"/>
+</svg>

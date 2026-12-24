@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <defs>
+    <radialGradient id="bg" cx="32%" cy="16%" r="95%">
+      <stop offset="0" stop-color="#126B58"/>
+      <stop offset=".48" stop-color="#073D35"/>
+      <stop offset="1" stop-color="#021B19"/>
+    </radialGradient>
+    <radialGradient id="moon" cx="38%" cy="32%" r="72%">
+      <stop offset="0" stop-color="#FFF8DC"/>
+      <stop offset=".55" stop-color="#F2CF86"/>
+      <stop offset="1" stop-color="#B97C34"/>
+    </radialGradient>
+    <radialGradient id="eye" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#F8FFF8" stop-opacity=".55"/>
+      <stop offset=".6" stop-color="#9AF0C7" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#9AF0C7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="stalk" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0C5B49"/>
+      <stop offset=".48" stop-color="#5BC49B"/>
+      <stop offset="1" stop-color="#0B4A3D"/>
+    </linearGradient>
+    <linearGradient id="leafA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C9F9DD"/>
+      <stop offset=".32" stop-color="#58C99A"/>
+      <stop offset=".78" stop-color="#0E8063"/>
+      <stop offset="1" stop-color="#075040"/>
+    </linearGradient>
+    <linearGradient id="leafB" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8BE8BF"/>
+      <stop offset=".5" stop-color="#1B9775"/>
+      <stop offset="1" stop-color="#064536"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF1C7"/>
+      <stop offset=".5" stop-color="#D8A255"/>
+      <stop offset="1" stop-color="#80501F"/>
+    </linearGradient>
+    <filter id="blur10" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <filter id="blur3" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#001411" flood-opacity=".55"/>
+    </filter>
+  </defs>
+  <rect width="240" height="240" fill="url(#bg)"/>
+  <circle cx="58" cy="48" r="90" fill="url(#eye)"/>
+  <circle cx="167" cy="72" r="58" fill="#FFD98E" opacity=".22" filter="url(#blur10)"/>
+  <circle cx="167" cy="72" r="37" fill="url(#moon)"/>
+  <circle cx="156" cy="58" r="8" fill="#FFF8E7" opacity=".22" filter="url(#blur3)"/>
+  <circle cx="178" cy="86" r="5" fill="#9A6228" opacity=".35"/>
+  <circle cx="158" cy="86" r="3.2" fill="#9A6228" opacity=".26"/>
+  <g filter="url(#drop)" opacity=".95">
+    <g transform="rotate(-5 48 120)">
+      <rect x="39" y="-12" width="16" height="270" rx="8" fill="url(#stalk)"/>
+      <path d="M40 48 H54 M39 104 H55 M40 164 H54 M41 214 H53" stroke="#06352C" stroke-width="2.2" opacity=".55"/>
+      <path d="M43 -8 V258" stroke="#D6FFE8" stroke-width="1" opacity=".22"/>
+    </g>
+    <g transform="rotate(7 196 120)">
+      <rect x="188" y="-18" width="14" height="275" rx="7" fill="url(#stalk)" opacity=".9"/>
+      <path d="M189 42 H201 M188 98 H202 M189 156 H201 M190 210 H200" stroke="#06352C" stroke-width="2" opacity=".5"/>
+      <path d="M192 -12 V254" stroke="#D6FFE8" stroke-width=".9" opacity=".2"/>
+    </g>
+  </g>
+  <g opacity=".6">
+    <circle cx="204" cy="40" r="1.5" fill="#FFE9BC"/>
+    <circle cx="42" cy="70" r="1.2" fill="#FFE9BC"/>
+    <circle cx="98" cy="34" r="1" fill="#FFE9BC"/>
+    <circle cx="204" cy="166" r="1.1" fill="#CFFFE2"/>
+    <circle cx="36" cy="182" r="1" fill="#CFFFE2"/>
+  </g>
+  <circle cx="120" cy="124" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".28"/>
+  <circle cx="120" cy="124" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".14"/>
+  <ellipse cx="120" cy="196" rx="72" ry="12" fill="#001310" opacity=".58" filter="url(#blur10)"/>
+  <g filter="url(#drop)">
+    <path d="M76 192 C96 156 118 124 150 72" fill="none" stroke="url(#gold)" stroke-width="2.3" stroke-linecap="round" opacity=".9"/>
+    <g transform="translate(107 139) rotate(-26)">
+      <path d="M0 0 C20 -20 58 -27 96 -12 C66 6 28 14 0 0Z" fill="url(#leafA)"/>
+      <path d="M8 -1 C34 -7 62 -11 88 -12" fill="none" stroke="#E4FFEF" stroke-width="1" opacity=".45"/>
+    </g>
+    <g transform="translate(106 141) rotate(18) scale(.92)">
+      <path d="M0 0 C24 -17 66 -19 108 0 C72 19 30 19 0 0Z" fill="url(#leafB)"/>
+      <path d="M10 1 C40 1 74 1 100 0" fill="none" stroke="#D8FFE8" stroke-width="1" opacity=".38"/>
+    </g>
+    <g transform="translate(122 122) rotate(-58) scale(.74)">
+      <path d="M0 0 C22 -18 62 -23 102 -8 C70 10 32 16 0 0Z" fill="url(#leafA)"/>
+      <path d="M10 -1 C38 -7 68 -11 94 -8" fill="none" stroke="#F0FFF6" stroke-width="1" opacity=".4"/>
+    </g>
+    <g transform="translate(128 116) rotate(44) scale(.68)">
+      <path d="M0 0 C22 -18 62 -23 102 -8 C70 10 32 16 0 0Z" fill="url(#leafB)"/>
+      <path d="M10 -1 C38 -7 68 -11 94 -8" fill="none" stroke="#F0FFF6" stroke-width="1" opacity=".35"/>
+    </g>
+    <g transform="translate(132 108) rotate(-104) scale(.56)">
+      <path d="M0 0 C22 -18 62 -23 102 -8 C70 10 32 16 0 0Z" fill="url(#leafA)"/>
+    </g>
+    <g transform="translate(137 100) rotate(2) scale(.6)">
+      <path d="M0 0 C22 -18 62 -23 102 -8 C70 10 32 16 0 0Z" fill="url(#leafB)"/>
+    </g>
+  </g>
+  <g fill="#FFF2C7">
+    <circle cx="88" cy="146" r="2.7" opacity=".95"/>
+    <circle cx="148" cy="150" r="2.1" opacity=".85"/>
+    <circle cx="164" cy="96" r="1.9" opacity=".8"/>
+  </g>
+  <g fill="none" stroke="#FFFFFF" stroke-width="1" opacity=".55">
+    <path d="M86 143 C88 145 89 148 89 151"/>
+    <path d="M146 147 C149 148 151 151 151 154"/>
+  </g>
+  <path d="M30 208 C88 220 164 216 214 196" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".32"/>
+  <circle cx="120" cy="120" r="112" fill="none" stroke="#FFF5DB" stroke-width=".7" opacity=".14"/>
+</svg>

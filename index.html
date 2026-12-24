@@ -17,9 +17,9 @@
 <link rel="preconnect" href="https://sochitieu.ongluatlangvang.workers.dev" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="modulepreload" href="assets/app.min.js?v=20261224093740">
+  <link rel="modulepreload" href="assets/app.min.js?v=20261224181855">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&amp;display=swap">
-  <link rel="stylesheet" href="assets/app.min.css?v=20261224093740">
+  <link rel="stylesheet" href="assets/app.min.css?v=20261224181855">
 </head>
 <body>
 
@@ -525,6 +525,36 @@
     <div class="sheet-body" id="accountBody"></div>
   </dialog>
 
+  <!-- ===== Chọn ảnh đại diện ===== -->
+  <dialog class="sheet" id="avatarSheet" aria-labelledby="avatarTitle">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <h2 id="avatarTitle">Ảnh đại diện</h2>
+        <p class="sheet-sub" id="avatarSub">Chọn một mẫu — ảnh chỉ tải khi cuộn tới.</p>
+      </div>
+      <button class="btn-icon" type="button" data-close aria-label="Đóng">
+        <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body avatar-picker-body" id="avatarPickerBody">
+      <div class="avatar-picker-tools">
+        <label class="avatar-search" for="avatarSearch">
+          <svg class="od-icon" style="--od-icon-size:17px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.4"/><path d="m15.6 15.6 4.4 4.4"/></svg>
+          <input class="input" id="avatarSearch" type="search" placeholder="Tìm theo tên, chủ đề…" autocomplete="off">
+        </label>
+        <button class="btn btn--ghost btn--sm" type="button" id="avatarClear" data-act="avatar-clear">Dùng chữ cái</button>
+      </div>
+      <div class="avatar-chips" id="avatarChips" role="group" aria-label="Lọc theo nhóm ảnh"></div>
+      <div class="avatar-grid" id="avatarGrid" aria-live="polite"></div>
+      <p class="avatar-empty" id="avatarEmpty" hidden></p>
+      <div class="avatar-more-wrap" id="avatarMoreWrap" hidden>
+        <button class="btn btn--secondary btn--block" type="button" id="avatarMore" data-act="avatar-more">Xem thêm</button>
+      </div>
+      <p class="avatar-count" id="avatarCount"></p>
+    </div>
+  </dialog>
+
   <!-- ===== Bộ lọc ===== -->
   <dialog class="sheet" id="filterSheet" aria-labelledby="filterTitle">
     <div class="sheet-grip" aria-hidden="true"></div>
@@ -677,6 +707,6 @@
   <noscript>
     <p style="padding:24px;font-family:sans-serif">Trang này cần JavaScript để chạy prototype. Hãy mở bằng trình duyệt có bật JavaScript.</p>
   </noscript>
-<script type="module" src="assets/app.min.js?v=20261224093740"></script>
+<script type="module" src="assets/app.min.js?v=20261224181855"></script>
 </body>
 </html>

@@ -286,8 +286,31 @@ import * as api from './api.js';
     }
     return 0;
   }
+  var AVATAR_KEY_RE = /^[a-z0-9-]{1,80}$/;
+  function avatarKeyOf(id) {
+    if (!id) return '';
+    if (id === state.user && state.profile && state.profile.avatar) {
+      var own = String(state.profile.avatar);
+      if (AVATAR_KEY_RE.test(own)) return own;
+    }
+    for (var i = 0; i < state.members.length; i++) {
+      if (state.members[i].id === id) {
+        var av = state.members[i].avatar ? String(state.members[i].avatar) : '';
+        return AVATAR_KEY_RE.test(av) ? av : '';
+      }
+    }
+    return '';
+  }
+  function avatarUrl(key) {
+    return 'avatars/' + encodeURIComponent(key) + '.svg';
+  }
   function avatar(id, extra) {
-    return '<span class="avatar avatar--c' + colorIndexOf(id) + (extra ? ' ' + extra : '') + '" aria-hidden="true"><span class="avatar-ic">' + esc(initials(nameOf(id))) + '</span></span>';
+    var key = avatarKeyOf(id);
+    var cls = 'avatar avatar--c' + colorIndexOf(id) + (extra ? ' ' + extra : '');
+    if (key) {
+      return '<span class="' + cls + ' avatar--img" aria-hidden="true"><img src="' + avatarUrl(key) + '" alt="" loading="lazy" decoding="async"></span>';
+    }
+    return '<span class="' + cls + '" aria-hidden="true"><span class="avatar-ic">' + esc(initials(nameOf(id))) + '</span></span>';
   }
   // Padding trai cua pill co icon: chon sao cho muc icon cach mep trai dung bang
   // cach mep tren. Gia tri do tu bbox muc that cua tung glyph o tung co icon.
@@ -5076,6 +5099,188 @@ import * as api from './api.js';
     openDialog($('#expenseSheet'), '#expTitle');
   }
 
+  var avatarCatalog = null;
+  var avatarCatalogPromise = null;
+  var AVATAR_PAGE = 24;
+  var avatarPick = { filter: -1, query: '', shown: 0, rendered: 0, filtered: [], saving: false };
+
+  function loadAvatarCatalog() {
+    if (avatarCatalog) return Promise.resolve(avatarCatalog);
+    if (avatarCatalogPromise) return avatarCatalogPromise;
+    avatarCatalogPromise = fetch('avatars/catalog.json?v=1', { credentials: 'omit' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('Không tải được danh sách ảnh đại diện.');
+        return res.json();
+      })
+      .then(function (data) {
+        if (!data || !Array.isArray(data.items) || !data.items.length) throw new Error('Danh sách ảnh đại diện trống.');
+        avatarCatalog = {
+          groups: data.groups || [],
+          items: data.items.map(function (it) { return { key: it[0], name: it[1], g: it[2], tag: it[3] || '' }; })
+        };
+        return avatarCatalog;
+      })
+      .catch(function (err) { avatarCatalogPromise = null; throw err; });
+    return avatarCatalogPromise;
+  }
+
+  function avatarFilteredItems() {
+    if (!avatarCatalog) return [];
+    var words = avatarPick.query ? normText(avatarPick.query).split(/\s+/).filter(Boolean) : [];
+    return avatarCatalog.items.filter(function (it) {
+      if (avatarPick.filter >= 0 && it.g !== avatarPick.filter) return false;
+      if (!words.length) return true;
+      var hay = normText(it.name + ' ' + it.tag + ' ' + (avatarCatalog.groups[it.g] || ''));
+      return words.every(function (w) { return hay.indexOf(w) !== -1; });
+    });
+  }
+
+  function renderAvatarChips() {
+    var box = $('#avatarChips');
+    if (!box || !avatarCatalog) return;
+    var html = '<button class="avatar-chip" type="button" data-act="avatar-group" data-group="-1" aria-pressed="' + (avatarPick.filter === -1 ? 'true' : 'false') + '">Tất cả</button>';
+    avatarCatalog.groups.forEach(function (g, i) {
+      html += '<button class="avatar-chip" type="button" data-act="avatar-group" data-group="' + i + '" aria-pressed="' + (avatarPick.filter === i ? 'true' : 'false') + '">' + esc(g) + '</button>';
+    });
+    box.innerHTML = html;
+  }
+
+  function renderAvatarList(reset) {
+    var grid = $('#avatarGrid');
+    var empty = $('#avatarEmpty');
+    var moreWrap = $('#avatarMoreWrap');
+    var count = $('#avatarCount');
+    if (!grid || !avatarCatalog) return;
+    var items;
+    if (reset) {
+      items = avatarFilteredItems();
+      avatarPick.filtered = items;
+      avatarPick.shown = Math.min(AVATAR_PAGE, items.length);
+      avatarPick.rendered = 0;
+      grid.innerHTML = '';
+    } else {
+      items = avatarPick.filtered || [];
+      if (avatarPick.shown > items.length) avatarPick.shown = items.length;
+    }
+    var current = avatarKeyOf(state.user);
+    var frag = document.createDocumentFragment();
+    for (var i = avatarPick.rendered; i < avatarPick.shown; i++) {
+      var it = items[i];
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'avatar-choice';
+      btn.setAttribute('data-act', 'avatar-pick');
+      btn.setAttribute('data-key', it.key);
+      btn.setAttribute('aria-pressed', it.key === current ? 'true' : 'false');
+      btn.setAttribute('aria-label', 'Chọn ' + it.name);
+      btn.innerHTML = '<img src="' + avatarUrl(it.key) + '" alt="" loading="lazy" decoding="async" width="72" height="72"><span class="avatar-choice-name">' + esc(it.name) + '</span>';
+      frag.appendChild(btn);
+    }
+    grid.appendChild(frag);
+    avatarPick.rendered = avatarPick.shown;
+    if (empty) {
+      empty.hidden = items.length > 0;
+      empty.textContent = items.length ? '' : (avatarPick.query || avatarPick.filter >= 0 ? 'Không tìm thấy ảnh phù hợp.' : 'Chưa có ảnh đại diện.');
+    }
+    if (moreWrap) {
+      moreWrap.hidden = !(items.length > avatarPick.shown);
+      if (items.length > avatarPick.shown) {
+        var remain = items.length - avatarPick.shown;
+        $('#avatarMore').textContent = 'Xem thêm ' + Math.min(AVATAR_PAGE, remain) + ' ảnh (còn ' + remain + ')';
+      }
+    }
+    if (count) count.textContent = 'Đang hiển thị ' + avatarPick.shown + ' / ' + items.length + ' ảnh · ảnh chỉ tải khi cuộn tới';
+  }
+
+  function openAvatarPicker() {
+    if (!state.loggedIn || state.childMode) return;
+    closeDialog($('#accountSheet'));
+    var search = $('#avatarSearch');
+    if (search) search.value = '';
+    avatarPick.filter = -1;
+    avatarPick.query = '';
+    avatarPick.shown = 0;
+    avatarPick.rendered = 0;
+    avatarPick.filtered = [];
+    avatarPick.saving = false;
+    var grid = $('#avatarGrid');
+    var empty = $('#avatarEmpty');
+    var moreWrap = $('#avatarMoreWrap');
+    var count = $('#avatarCount');
+    var chips = $('#avatarChips');
+    if (grid) grid.innerHTML = '<p class="avatar-loading">Đang tải danh sách ảnh…</p>';
+    if (empty) { empty.hidden = true; empty.textContent = ''; }
+    if (moreWrap) moreWrap.hidden = true;
+    if (count) count.textContent = '';
+    if (chips) chips.innerHTML = '';
+    openDialog($('#avatarSheet'), '#avatarSearch');
+    loadAvatarCatalog().then(function () {
+      var sheet = $('#avatarSheet');
+      if (!sheet || !sheet.open) return;
+      if (grid) grid.innerHTML = '';
+      renderAvatarChips();
+      renderAvatarList(true);
+    }).catch(function (err) {
+      var sheet = $('#avatarSheet');
+      if (!sheet || !sheet.open) return;
+      if (grid) grid.innerHTML = '';
+      if (empty) {
+        empty.hidden = false;
+        empty.textContent = (err && err.message) || 'Không tải được danh sách ảnh đại diện.';
+        var retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn btn--secondary btn--sm';
+        retry.setAttribute('data-act', 'avatar-retry');
+        retry.textContent = 'Thử lại';
+        empty.appendChild(document.createElement('br'));
+        empty.appendChild(retry);
+      }
+    });
+  }
+
+  function pickAvatar(key) {
+    if (avatarPick.saving) return;
+    var clean = key ? String(key) : '';
+    if (clean && !AVATAR_KEY_RE.test(clean)) return;
+    var me = state.profile || {};
+    var name = me.name || nameOf(state.user);
+    if (!name) { toast('Chưa có tên hiển thị'); return; }
+    avatarPick.saving = true;
+    var body = $('#avatarPickerBody');
+    if (body) body.classList.add('avatar-picker-busy');
+    api.saveMember({ name: name, role: me.role || '', avatar: clean }).then(function (res) {
+      state.version = api.currentVersion() || state.version;
+      var saved = res && res.member ? res.member : null;
+      var val = saved && saved.avatar !== undefined ? saved.avatar : clean;
+      if (state.profile) state.profile.avatar = val;
+      var mine = findMember(state.user);
+      if (mine) mine.avatar = val;
+      avatarPick.saving = false;
+      if (body) body.classList.remove('avatar-picker-busy');
+      closeDialog($('#avatarSheet'));
+      render();
+      openAccount();
+      toast(clean ? 'Đã đổi ảnh đại diện' : 'Đã dùng ảnh chữ cái đầu');
+    }).catch(function (err) {
+      avatarPick.saving = false;
+      if (body) body.classList.remove('avatar-picker-busy');
+      fail(err);
+    });
+  }
+
+  function bindAvatarSearch() {
+    var el = $('#avatarSearch');
+    if (!el) return;
+    var timer = null;
+    el.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        avatarPick.query = el.value.trim();
+        if (avatarCatalog && $('#avatarSheet').open) renderAvatarList(true);
+      }, 120);
+    });
+  }
+
   function openAccount() {
     var body = $('#accountBody');
     if (!body) return;
@@ -5109,6 +5314,7 @@ import * as api from './api.js';
       '<div class="account-head">' + avatar(state.user) +
       '<div class="account-text"><p class="account-name">' + esc(me.name || 'Thành viên') + '</p>' +
       '<p class="account-mail">' + esc(me.email || '') + '</p></div></div>' +
+      '<button class="btn btn--secondary btn--block" type="button" data-act="open-avatar-picker">' + icon('user', 17) + 'Đổi ảnh đại diện</button>' +
       '<div class="field"><label for="accName">Tên hiển thị</label>' +
       '<input class="input" id="accName" value="' + esc(me.name || '') + '" maxlength="24" autocomplete="off"></div>' +
       '<div class="field"><label for="accRole">Vai trò <span class="opt">(không bắt buộc)</span></label>' +
@@ -6882,6 +7088,21 @@ import * as api from './api.js';
           syncLoanInterestNotice();
           break;
         case 'open-account': openAccount(); break;
+        case 'open-avatar-picker': openAvatarPicker(); break;
+        case 'avatar-retry': openAvatarPicker(); break;
+        case 'avatar-group':
+          var avGroup = parseInt(trigger.getAttribute('data-group'), 10);
+          avatarPick.filter = isNaN(avGroup) ? -1 : avGroup;
+          if (avatarCatalog) { renderAvatarChips(); renderAvatarList(true); }
+          break;
+        case 'avatar-more':
+          if (avatarCatalog && avatarPick.filtered && avatarPick.filtered.length > avatarPick.shown) {
+            avatarPick.shown = Math.min(avatarPick.filtered.length, avatarPick.shown + AVATAR_PAGE);
+            renderAvatarList(false);
+          }
+          break;
+        case 'avatar-pick': pickAvatar(trigger.getAttribute('data-key') || ''); break;
+        case 'avatar-clear': pickAvatar(''); break;
         case 'pick-member':
           state.incomeMember = trigger.getAttribute('data-member');
           $$('#incMember .seg-btn').forEach(function (b) {
@@ -7217,6 +7438,7 @@ import * as api from './api.js';
 
   function init() {
     bindEvents();
+    bindAvatarSearch();
 
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && state.loggedIn) checkForChanges(false);
