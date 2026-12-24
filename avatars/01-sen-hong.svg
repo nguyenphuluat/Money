@@ -57,8 +57,8 @@
     <circle cx="204" cy="124" r="1.1" fill="#FFE9BC"/>
     <circle cx="32" cy="48" r="1" fill="#FFE9BC"/>
   </g>
-  <circle cx="120" cy="124" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".28"/>
-  <circle cx="120" cy="124" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
+  <circle cx="120" cy="120" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".28"/>
+  <circle cx="120" cy="120" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
   <ellipse cx="120" cy="192" rx="78" ry="14" fill="#001413" opacity=".6" filter="url(#blur8)"/>
   <g filter="url(#blur3)" opacity=".75">
     <ellipse cx="120" cy="190" rx="66" ry="13" fill="url(#leaf)"/>

@@ -72,8 +72,8 @@
     <circle cx="204" cy="166" r="1.1" fill="#CFFFE2"/>
     <circle cx="36" cy="182" r="1" fill="#CFFFE2"/>
   </g>
-  <circle cx="120" cy="124" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".28"/>
-  <circle cx="120" cy="124" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".14"/>
+  <circle cx="120" cy="120" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".28"/>
+  <circle cx="120" cy="120" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".14"/>
   <ellipse cx="120" cy="196" rx="72" ry="12" fill="#001310" opacity=".58" filter="url(#blur10)"/>
   <g filter="url(#drop)">
     <path d="M76 192 C96 156 118 124 150 72" fill="none" stroke="url(#gold)" stroke-width="2.3" stroke-linecap="round" opacity=".9"/>

@@ -81,8 +81,8 @@
     <circle cx="204" cy="110" r="1.1" fill="#FFE9BC"/>
     <circle cx="56" cy="90" r="1" fill="#FFE9BC"/>
   </g>
-  <circle cx="120" cy="124" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".34"/>
-  <circle cx="120" cy="124" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
+  <circle cx="120" cy="120" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".34"/>
+  <circle cx="120" cy="120" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
   <g filter="url(#drop)">
     <path d="M10 226 C48 206 70 178 90 146 C108 118 120 88 156 58" fill="none" stroke="url(#branch)" stroke-width="7" stroke-linecap="round"/>
     <path d="M11 226 C50 206 72 178 92 146 C110 118 122 88 156 58" fill="none" stroke="#F4C980" stroke-width="1.1" stroke-linecap="round" opacity=".36"/>

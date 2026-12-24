@@ -135,7 +135,7 @@
     <circle cx="164" cy="132" r="1.2"/>
     <circle cx="52" cy="132" r="1.1"/>
   </g>
-  <circle cx="120" cy="124" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".36"/>
-  <circle cx="120" cy="124" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
+  <circle cx="120" cy="120" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".36"/>
+  <circle cx="120" cy="120" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
   <circle cx="120" cy="120" r="112" fill="none" stroke="#FFF5DB" stroke-width=".7" opacity=".14"/>
 </svg>

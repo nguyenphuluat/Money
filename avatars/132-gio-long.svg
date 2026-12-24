@@ -100,7 +100,7 @@
     <path d="M28 212 C78 226 164 224 212 202"/>
     <path d="M52 226 C100 234 148 232 188 220" opacity=".6"/>
   </g>
-  <circle cx="120" cy="124" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".38"/>
-  <circle cx="120" cy="124" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
+  <circle cx="120" cy="120" r="101" fill="none" stroke="url(#gold)" stroke-width="1.1" opacity=".38"/>
+  <circle cx="120" cy="120" r="95" fill="none" stroke="url(#gold)" stroke-width=".6" opacity=".16"/>
   <circle cx="120" cy="120" r="112" fill="none" stroke="#FFF5DB" stroke-width=".7" opacity=".14"/>
 </svg>
