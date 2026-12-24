@@ -943,13 +943,14 @@ dialog.sheet[open]::backdrop { animation: backdrop-in .2s var(--ease); }
 .account-mail { font-size: var(--text-caption); color: var(--muted); }
 
 /* ===== Avatar picker ===== */
-.avatar-picker-body { gap: 10px; }
+.avatar-picker-body { display: flex; flex-direction: column; gap: 10px; }
+.avatar-picker-body > * { flex: none; }
 .avatar-picker-body .avatar-picker-tools { display: flex; align-items: center; gap: 8px; }
 .avatar-search { position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
 .avatar-search .od-icon { position: absolute; left: 12px; color: var(--muted); pointer-events: none; }
 .avatar-search .input { width: 100%; min-height: 42px; padding-left: 38px; padding-right: 12px; font-size: var(--text-control); }
 .avatar-picker-tools .btn { flex: none; min-height: 42px; padding-inline: 10px; font-size: 12px; }
-.avatar-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.avatar-chips { display: flex; align-items: center; gap: 8px; overflow-x: auto; overflow-y: hidden; min-height: 40px; padding: 2px 2px 4px; scrollbar-width: none; scroll-snap-type: x proximity; }
 .avatar-chips::-webkit-scrollbar { display: none; }
 .avatar-chip { flex: none; min-height: 34px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--card); color: var(--ink-2); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: border-color .16s var(--ease), background-color .16s var(--ease), color .16s var(--ease); }
 .avatar-chip:hover { border-color: var(--line-strong); background: var(--surface-subtle); }
