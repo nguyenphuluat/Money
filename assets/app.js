@@ -1224,9 +1224,23 @@ import * as api from './api.js';
     return '<span class="pill pill--urgent"' + pillPadStyle('bolt', 12) + '>' + icon('bolt', 12) + 'Chi gấp</span>';
   }
 
+  function expenseStatementInfo(e) {
+    if (!e || e.paymentMethod !== 'credit' || e.status !== 'purchased') return null;
+    if (e.cardPaidAt) {
+      return { state: 'paid', text: 'Đã trả sao kê', detail: 'Đã trả sao kê ' + fmtDate(e.cardPaidAt) };
+    }
+    var cyc = expenseCycle(findCard(e.cardId), e);
+    if (cyc && cyc.key > todayYmd()) {
+      return { state: 'pending', text: 'Chưa lên sao kê', detail: 'Chưa lên sao kê · ' + cycleLabel(cyc) };
+    }
+    return { state: 'due', text: 'Chưa trả sao kê', detail: 'Sao kê đã chốt · ' + (cyc ? cycleLabel(cyc) + ' · chưa trả' : 'chưa trả') };
+  }
+
   function paymentPill(e) {
     if (!e || e.paymentMethod !== 'credit' || e.status !== 'purchased') return '';
-    return '<span class="pill ' + (e.cardPaidAt ? 'pill--purchased' : 'pill--pending') + '"' + pillPadStyle('coin', 12) + '>' + icon('coin', 12) + esc(cardLabel(findCard(e.cardId))) + (e.cardPaidAt ? ' · Đã trả sao kê' : ' · Chờ sao kê') + '</span>';
+    var info = expenseStatementInfo(e);
+    var pillCls = info.state === 'paid' ? 'pill--purchased' : (info.state === 'pending' ? 'pill--pending' : 'pill--expense');
+    return '<span class="pill ' + pillCls + '"' + pillPadStyle('coin', 12) + '>' + icon('coin', 12) + esc(cardLabel(findCard(e.cardId))) + ' · ' + esc(info.text) + '</span>';
   }
 
   function urgentStateText(e) {
@@ -1649,7 +1663,7 @@ import * as api from './api.js';
             '</div>'
           : '') +
           '<p class="balance-foot">Tổng chưa trừ vào số dư: ' + money(c.pending + c.approved + (c.creditUnpaid || 0)) +
-          (c.creditUnpaid ? '<br>Trong đó chờ trả sao kê thẻ: ' + money(c.creditUnpaid) + ' (' + (c.creditUnpaidCount || 0) + ' khoản)' : '') + '</p>'
+          (c.creditUnpaid ? '<br>Trong đó dư nợ thẻ chưa trả: ' + money(c.creditUnpaid) + ' (' + (c.creditUnpaidCount || 0) + ' khoản)' : '') + '</p>'
         : '<p class="balance-foot">Không có khoản nào đang chờ duyệt.</p>') +
       '</section>';
 
@@ -4751,7 +4765,7 @@ import * as api from './api.js';
         esc(urgentStateText(e)) + (e.urgentAckAt ? ' · ' + fmtDate(e.urgentAckAt) : '') +
         (e.urgentAckNote ? '<br>Lý do: ' + esc(e.urgentAckNote) : '') + '</dd></div>' : '') +
       (e.status === 'purchased' ? '<div class="fact"><dt>Đã mua</dt><dd>' + fmtDate(e.purchasedAt) + '</dd></div>' : '') +
-      (e.status === 'purchased' ? '<div class="fact"><dt>Thanh toán</dt><dd>' + (e.paymentMethod === 'credit' ? ((Number(e.amount) < 0 || e.category === 'card_refund' ? 'Hoàn tiền (CR) vào thẻ ' : 'Thẻ ') + esc(cardLabel(findCard(e.cardId))) + (e.cardPaidAt ? ' · Đã trả sao kê ' + fmtDate(e.cardPaidAt) : ' · Chờ trả sao kê')) : 'Tiền mặt / số dư · đã trừ') + '</dd></div>' : '') +
+      (e.status === 'purchased' ? '<div class="fact"><dt>Thanh toán</dt><dd>' + (e.paymentMethod === 'credit' ? ((Number(e.amount) < 0 || e.category === 'card_refund' ? 'Hoàn tiền (CR) vào thẻ ' : 'Thẻ ') + esc(cardLabel(findCard(e.cardId))) + ' · ' + esc((expenseStatementInfo(e) || {}).detail || '')) : 'Tiền mặt / số dư · đã trừ') + '</dd></div>' : '') +
       (e.status === 'rejected' ? '<div class="fact"><dt>Từ chối bởi</dt><dd>' + esc(nameOf(e.rejectedBy)) + ' · ' + fmtDate(e.rejectedAt) +
         (e.rejectNote ? '<br>Lý do: ' + esc(e.rejectNote) : '') + '</dd></div>' : '') +
       (e.status === 'cancelled' ? '<div class="fact"><dt>Huỷ bởi</dt><dd>' + esc(nameOf(e.cancelledBy || e.requester)) + ' · ' + fmtDate(e.cancelledAt) +
@@ -5027,9 +5041,13 @@ import * as api from './api.js';
       syncExpenseCycleField(isCredit ? (expense.cardCycle || '') : '');
       syncSegFor('expPayment');
       var payHint = $('#expPaymentHint');
-      if (payHint) payHint.textContent = isCredit
-        ? (expense.cardPaidAt ? 'Khoản này đã trả sao kê ngày ' + fmtDate(expense.cardPaidAt) + '. Đổi sang thẻ khác sẽ tính là chưa trả trên thẻ mới.' : 'Khoản này chưa trừ số dư vì đang chờ trả sao kê thẻ.')
-        : 'Khoản này đã trừ số dư. Đổi sang thẻ sẽ hoàn lại số dư cho đến khi trả sao kê.';
+      if (payHint) {
+        var payInfo = isCredit ? expenseStatementInfo(expense) : null;
+        payHint.textContent = isCredit
+          ? (expense.cardPaidAt ? 'Khoản này đã trả sao kê ngày ' + fmtDate(expense.cardPaidAt) + '. Đổi sang thẻ khác sẽ tính là chưa trả trên thẻ mới.'
+            : 'Khoản này chưa trừ số dư: ' + ((payInfo && payInfo.detail) || 'chưa trả sao kê thẻ.') + '.')
+          : 'Khoản này đã trừ số dư. Đổi sang thẻ sẽ hoàn lại số dư cho đến khi trả sao kê.';
+      }
     }
 
     ['#expTitleErr', '#expAmountErr', '#expReasonErr'].forEach(function (sel) {
