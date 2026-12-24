@@ -741,6 +741,10 @@ async function cardSection() {
   t('cycle sai định dạng -> bị chặn', payBadCycle.ok !== true);
   const payBadDate = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: '2026-02-31', date: TODAY_BKK });
   t('cycle ngày không tồn tại -> bị chặn', payBadDate.ok !== true);
+  const editCardRes = await call({ action: 'saveCreditCard', token: tokenL, id: cycleCardId, bank: 'CycleTest', name: 'Kỳ sao kê', last4: '2121', owner: 'luat', statementDay: 20, dueDay: 10, note: 'đổi ngày sao kê' });
+  const listCAfterEdit = await call({ action: 'list', token: tokenL, cursors: {} });
+  const editedCard = (listCAfterEdit.creditCards || []).find(function (c) { return c.id === cycleCardId; });
+  t('sửa ngày sao kê giữ nguyên id + createdBy thẻ', editCardRes.ok === true && !!editedCard && Number(editedCard.statementDay) === 20 && editedCard.id === cycleCardId && editedCard.createdBy === 'luat' && editedCard.active === true, JSON.stringify(editedCard));
   for (const cr of cycleRows) await call({ action: 'deleteExpense', token: tokenL, id: cr.id });
   await call({ action: 'deleteExpense', token: tokenL, id: 'mx-cyc-cr1' });
   if (cycleCardId) {

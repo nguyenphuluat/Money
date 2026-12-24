@@ -1688,13 +1688,11 @@ export class FamilyDB {
       for (const r of creditGroups) { if (r.cid) out.cards[r.cid] = n0(r.s); }
       const paidRows = q('SELECT cardId, COALESCE(SUM(amount),0) AS s FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND cardPaidAt IS NOT NULL AND cardPaidAt <> \'\' AND cardId IS NOT NULL AND cardId <> \'\' GROUP BY cardId');
       for (const r of paidRows) out.cardsPaid[r.cardId] = n0(r.s);
-      const cardById = {};
-      for (const c of q('SELECT id, statementDay FROM creditCards')) cardById[String(c.id)] = c;
       const cycleMaps = {};
-      const cycRows = q('SELECT cardId, amount, purchasedAt, created, cardPaidAt, cardCycle FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND cardId IS NOT NULL AND cardId <> \'\'');
+      const cycRows = q('SELECT e.cardId, e.amount, e.purchasedAt, e.created, e.cardPaidAt, e.cardCycle, c.statementDay AS sd FROM expenses e LEFT JOIN creditCards c ON c.id = e.cardId WHERE e.status = \'purchased\' AND e.paymentMethod = \'credit\' AND e.cardId IS NOT NULL AND e.cardId <> \'\'');
       for (const r of cycRows) {
         const cid = String(r.cardId);
-        const cfg = cardById[cid] || { id: cid, statementDay: 0 };
+        const cfg = { id: cid, statementDay: n0(r.sd) };
         const cyc = this.backend.expenseCycle
           ? this.backend.expenseCycle(cfg, r)
           : { key: String(r.purchasedAt || r.created || '').slice(0, 10), start: '', end: '' };

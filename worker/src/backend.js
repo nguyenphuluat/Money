@@ -2354,13 +2354,14 @@ function nfInsert(name, obj) {
 }
 
 function nfPatch(name, id, obj) {
-  updateRaw(name, id, nfObj(name, obj));
-  if (NF_CACHE[name]) {
-    for (var i = 0; i < NF_CACHE[name].length; i++) {
-      if (str(NF_CACHE[name][i].id) === String(id)) { NF_CACHE[name][i] = obj; break; }
-    }
-    NF_CACHE_REV[name] = Number(hostRevs()[name] || 0) + 1;
-  }
+  // Chỉ cập nhật các trường có trong patch; không đưa các cột vắng mặt
+  // thành rỗng (nfObj sẽ xoá id/createdAt...) và không đổi khoá chính.
+  var patch = {};
+  var source = obj || {};
+  Object.keys(source).forEach(function (k) {
+    if (k !== 'id') patch[k] = source[k];
+  });
+  updateById(name, id, patch);
   return obj;
 }
 
