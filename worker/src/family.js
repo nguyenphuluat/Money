@@ -1,7 +1,7 @@
 import { createBackend } from './backend.js';
 import { sha256Bytes, hmacSha256, utf8, toBase64Url, fromBase64Url, toBytes } from './crypto.js';
 
-const APP_REV = 'w2';
+const APP_REV = 'w3';
 
 // Dữ liệu lồng nhau tách thành bảng con quan hệ, KHÔNG lưu JSON trong bảng chính:
 // - MẢNG: bảng con có seq riêng (lịch sử giá, phân bổ/hầu giữ hạn mức).
@@ -195,6 +195,7 @@ export class FamilyDB {
       ftsOk: function () { return !!self._ftsOk; },
       summary: function (month, userId, childId) { return self.computeSummary(month, userId, childId); },
       creditCycle: function (card, date) { return self.backend.creditCycle(card, date); },
+      expenseCycle: function (card, row) { return self.backend.expenseCycle(card, row); },
       append: function (name, obj) { return self.append(name, obj); },
       update: function (name, id, patch, headers) { return self.update(name, id, patch, headers); },
       del: function (name, id, required) { self.del(name, id, required); },
@@ -282,6 +283,9 @@ export class FamilyDB {
     const colsNow = this.sql.exec("SELECT name FROM pragma_table_info('expenses')").toArray().map(function (r) { return r.name; });
       if (colsNow.indexOf('searchText') === -1) {
         this.sql.exec('ALTER TABLE expenses ADD COLUMN "searchText" TEXT');
+      }
+      if (colsNow.indexOf('cardCycle') === -1) {
+        this.sql.exec('ALTER TABLE expenses ADD COLUMN "cardCycle" TEXT');
       }
       if (!this.getProp('SEARCHTEXT_READY')) {
         const nullCount = Number((this.sql.exec('SELECT COUNT(*) AS n FROM expenses WHERE searchText IS NULL').toArray()[0] || {}).n) || 0;
@@ -1419,7 +1423,7 @@ export class FamilyDB {
     const out = {
       month: month, currentMonth: currentMonth,
       balance: null, report: null, budgetsSpend: {},
-      children: {}, loans: null, assets: null, cards: {}, cardsPaid: {}, cardCycles: {},
+      children: {}, loans: null, assets: null, cards: {}, cardsPaid: {}, cardsBilled: {}, cardsPending: {}, cardCycles: {},
       counts: { todo: 0, loansDue: 0, childPending: 0 },
       perPerson: {}, trend: []
     };
@@ -1687,18 +1691,19 @@ export class FamilyDB {
       const cardById = {};
       for (const c of q('SELECT id, statementDay FROM creditCards')) cardById[String(c.id)] = c;
       const cycleMaps = {};
-      const cycRows = q('SELECT cardId, amount, purchasedAt, created, cardPaidAt FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND cardId IS NOT NULL AND cardId <> \'\'');
+      const cycRows = q('SELECT cardId, amount, purchasedAt, created, cardPaidAt, cardCycle FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND cardId IS NOT NULL AND cardId <> \'\'');
       for (const r of cycRows) {
         const cid = String(r.cardId);
         const cfg = cardById[cid] || { id: cid, statementDay: 0 };
-        const cyc = this.backend.creditCycle
-          ? this.backend.creditCycle(cfg, r.purchasedAt || r.created)
+        const cyc = this.backend.expenseCycle
+          ? this.backend.expenseCycle(cfg, r)
           : { key: String(r.purchasedAt || r.created || '').slice(0, 10), start: '', end: '' };
         if (!cycleMaps[cid]) cycleMaps[cid] = {};
         if (!cycleMaps[cid][cyc.key]) {
           cycleMaps[cid][cyc.key] = {
             key: cyc.key, start: cyc.start, end: cyc.end,
-            unpaid: 0, unpaidCount: 0, paid: 0, paidCount: 0, paidAt: ''
+            unpaid: 0, unpaidCount: 0, pending: 0, pendingCount: 0,
+            paid: 0, paidCount: 0, paidAt: ''
           };
         }
         const ent = cycleMaps[cid][cyc.key];
@@ -1707,11 +1712,18 @@ export class FamilyDB {
           ent.paid += amt; ent.paidCount += 1;
           const pa = String(r.cardPaidAt);
           if (!ent.paidAt || pa > ent.paidAt) ent.paidAt = pa;
+        } else if (cyc.key > today) {
+          // Kỳ chưa chốt: khoản này chưa lên sao kê, tách khỏi nợ sao kê.
+          ent.pending += amt; ent.pendingCount += 1;
+          out.cardsPending[cid] = n0(out.cardsPending[cid]) + amt;
         } else {
           ent.unpaid += amt; ent.unpaidCount += 1;
+          out.cardsBilled[cid] = n0(out.cardsBilled[cid]) + amt;
         }
       }
       for (const cid of Object.keys(cycleMaps)) {
+        if (out.cardsBilled[cid] === undefined) out.cardsBilled[cid] = 0;
+        if (out.cardsPending[cid] === undefined) out.cardsPending[cid] = 0;
         out.cardCycles[cid] = Object.keys(cycleMaps[cid]).sort().map(function (key) { return cycleMaps[cid][key]; });
       }
     }

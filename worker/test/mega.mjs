@@ -673,27 +673,45 @@ async function cardSection() {
   const cycleCardRes = await call({ action: 'saveCreditCard', token: tokenL, bank: 'CycleTest', name: 'Kỳ sao kê', last4: '2121', statementDay: 21, dueDay: 10 });
   const cycleCardId = cycleCardRes && cycleCardRes.card && cycleCardRes.card.id;
   t('tạo thẻ kiểm tra kỳ sao kê', cycleCardRes.ok === true && !!cycleCardId, cycleCardRes.error || '');
+  const cycPad = (n) => String(n).padStart(2, '0');
+  const cycYmd = (d) => d.getUTCFullYear() + '-' + cycPad(d.getUTCMonth() + 1) + '-' + cycPad(d.getUTCDate());
+  const cycDayBefore = (d) => new Date(d.getTime() - 86400000);
+  const cycTodayUtc = Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate());
+  let cycOffset = 0;
+  if (Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), 21) > cycTodayUtc) cycOffset = -1;
+  const cycClose = (off) => new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth() + off, 21));
+  const cycPrevClose = cycClose(cycOffset - 1);
+  const cycClosedClose = cycClose(cycOffset);
+  const cycNextClose = cycClose(cycOffset + 1);
+  const cycPrevKey = cycYmd(cycPrevClose);
+  const cycClosedKey = cycYmd(cycClosedClose);
+  const cycNextKey = cycYmd(cycNextClose);
+  const cycDateA = cycYmd(cycDayBefore(cycPrevClose));
+  const cycDateB = cycYmd(cycDayBefore(cycClosedClose));
+  const cycDateC = cycYmd(new Date(cycClosedClose.getTime() - 2 * 86400000));
   const cycleRows = [
-    { id: 'mx-cyc-a', amount: 100000, purchasedAt: '2026-11-20' },
-    { id: 'mx-cyc-b', amount: 200000, purchasedAt: '2026-11-21' },
-    { id: 'mx-cyc-c', amount: 300000, purchasedAt: '2026-12-20' },
-    { id: 'mx-cyc-d', amount: 400000, purchasedAt: '2026-12-21' }
+    { id: 'mx-cyc-a', amount: 100000, purchasedAt: cycDateA, cardCycle: '' },
+    { id: 'mx-cyc-b', amount: 200000, purchasedAt: cycDateB, cardCycle: '' },
+    { id: 'mx-cyc-c', amount: 300000, purchasedAt: cycDateC, cardCycle: '' },
+    { id: 'mx-cyc-d', amount: 400000, purchasedAt: cycDateB, cardCycle: cycNextKey }
   ];
   for (const cr of cycleRows) {
     await call({ action: 'addExpense', token: tokenL, id: cr.id, title: 'Kỳ ' + cr.id, amount: cr.amount, category: 'shopping', reason: 'test kỳ' });
     await call({ action: 'approve', token: tokenT, id: cr.id });
     await call({ action: 'purchase', token: tokenL, id: cr.id, paymentMethod: 'credit', cardId: cycleCardId });
-    await call({ action: 'updateExpense', token: tokenL, id: cr.id, title: 'Kỳ ' + cr.id, amount: cr.amount, category: 'shopping', reason: 'test kỳ', paymentMethod: 'credit', cardId: cycleCardId, purchasedAt: cr.purchasedAt });
+    await call({ action: 'updateExpense', token: tokenL, id: cr.id, title: 'Kỳ ' + cr.id, amount: cr.amount, category: 'shopping', reason: 'test kỳ', paymentMethod: 'credit', cardId: cycleCardId, purchasedAt: cr.purchasedAt, cardCycle: cr.cardCycle });
   }
-  const refundRes = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-cr1', cardId: cycleCardId, title: 'Hoàn Shopee', amount: 50000, date: '2026-11-25' });
-  t('ghi hoàn tiền CR vào đúng kỳ', refundRes.ok === true && refundRes.amount === -50000 && refundRes.cycle === '2026-12-21' && refundRes.id === 'mx-cyc-cr1', JSON.stringify(refundRes).slice(0, 180));
-  const refundNoTitle = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-crbad1', cardId: cycleCardId, title: '', amount: 1000, date: '2026-11-25' });
+  const badCardCycle = await call({ action: 'updateExpense', token: tokenL, id: 'mx-cyc-b', title: 'Kỳ mx-cyc-b', amount: 200000, category: 'shopping', reason: 'test kỳ', cardCycle: '2026-13-40' });
+  t('cardCycle sai định dạng -> bị chặn', badCardCycle.ok !== true, badCardCycle.error || '');
+  const refundRes = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-cr1', cardId: cycleCardId, title: 'Hoàn Shopee', amount: 50000, date: cycDateC });
+  t('ghi hoàn tiền CR vào đúng kỳ', refundRes.ok === true && refundRes.amount === -50000 && refundRes.cycle === cycClosedKey && refundRes.id === 'mx-cyc-cr1', JSON.stringify(refundRes).slice(0, 180));
+  const refundNoTitle = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-crbad1', cardId: cycleCardId, title: '', amount: 1000, date: cycDateC });
   t('hoàn tiền thiếu nội dung -> bị chặn', refundNoTitle.ok !== true);
-  const refundZero = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-crbad2', cardId: cycleCardId, title: 'Hoàn 0', amount: 0, date: '2026-11-25' });
+  const refundZero = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-crbad2', cardId: cycleCardId, title: 'Hoàn 0', amount: 0, date: cycDateC });
   t('hoàn tiền số tiền 0 -> bị chặn', refundZero.ok !== true);
-  const refundGhost = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-crbad3', cardId: 'card-khong-co', title: 'Hoàn', amount: 1000, date: '2026-11-25' });
+  const refundGhost = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-crbad3', cardId: 'card-khong-co', title: 'Hoàn', amount: 1000, date: cycDateC });
   t('hoàn tiền thẻ không tồn tại -> bị chặn', refundGhost.ok !== true);
-  const refundDup = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-cr1', cardId: cycleCardId, title: 'Hoàn Shopee', amount: 50000, date: '2026-11-25' });
+  const refundDup = await call({ action: 'addCardCredit', token: tokenL, id: 'mx-cyc-cr1', cardId: cycleCardId, title: 'Hoàn Shopee', amount: 50000, date: cycDateC });
   t('ghi hoàn tiền trùng id -> duplicate:true', refundDup.ok === true && refundDup.duplicate === true, JSON.stringify(refundDup).slice(0, 100));
   const editRefund = await call({ action: 'updateExpense', token: tokenL, id: 'mx-cyc-cr1', title: 'Sửa', amount: 1000, category: 'other', reason: 'x' });
   t('không sửa trực tiếp khoản hoàn tiền thẻ', editRefund.ok !== true, editRefund.error || '');
@@ -703,23 +721,26 @@ async function cardSection() {
   const cycList = (cycSumRes.cardCycles && cycSumRes.cardCycles[cycleCardId]) || [];
   const cycMap = {};
   cycList.forEach(function (c) { cycMap[c.key] = c; });
-  t('summary cardCycles có đủ 3 kỳ', cycList.length === 3 && !!cycMap['2026-11-21'] && !!cycMap['2026-12-21'] && !!cycMap['2027-01-21'], JSON.stringify(cycList).slice(0, 260));
-  t('kỳ 21/11 gồm 21/10–20/11', !!cycMap['2026-11-21'] && cycMap['2026-11-21'].start === '2026-10-21' && cycMap['2026-11-21'].end === '2026-11-20' && cycMap['2026-11-21'].unpaid === 100000 && cycMap['2026-11-21'].unpaidCount === 1, JSON.stringify(cycMap['2026-11-21']));
-  t('kỳ 21/12 gồm 21/11–20/12 và trừ CR', !!cycMap['2026-12-21'] && cycMap['2026-12-21'].start === '2026-11-21' && cycMap['2026-12-21'].end === '2026-12-20' && cycMap['2026-12-21'].unpaid === 450000 && cycMap['2026-12-21'].unpaidCount === 3, JSON.stringify(cycMap['2026-12-21']));
-  t('kỳ 21/01/2027 gồm 21/12–20/01', !!cycMap['2027-01-21'] && cycMap['2027-01-21'].start === '2026-12-21' && cycMap['2027-01-21'].end === '2027-01-20' && cycMap['2027-01-21'].unpaid === 400000 && cycMap['2027-01-21'].unpaidCount === 1, JSON.stringify(cycMap['2027-01-21']));
-  t('summary.cards tổng nợ thẻ theo kỳ (có CR)', cycSumRes.cards && cycSumRes.cards[cycleCardId] === 950000, JSON.stringify(cycSumRes.cards));
-  const payCycle = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: '2026-12-21', date: TODAY_BKK });
-  t('trả sao kê theo kỳ chỉ trừ khoản trong kỳ (net CR)', payCycle.ok === true && payCycle.count === 3 && payCycle.amount === 450000 && payCycle.cycle === '2026-12-21', JSON.stringify(payCycle).slice(0, 160));
+  t('summary cardCycles có đủ 3 kỳ', cycList.length === 3 && !!cycMap[cycPrevKey] && !!cycMap[cycClosedKey] && !!cycMap[cycNextKey], JSON.stringify(cycList).slice(0, 260));
+  t('kỳ đã chốt trước: gồm trọn kỳ, chưa trả 100k', !!cycMap[cycPrevKey] && cycMap[cycPrevKey].start === cycYmd(cycClose(cycOffset - 2)) && cycMap[cycPrevKey].end === cycYmd(cycDayBefore(cycPrevClose)) && cycMap[cycPrevKey].unpaid === 100000 && cycMap[cycPrevKey].unpaidCount === 1 && cycMap[cycPrevKey].pending === 0, JSON.stringify(cycMap[cycPrevKey]));
+  t('kỳ đã chốt gần nhất: trừ CR, chưa trả 450k', !!cycMap[cycClosedKey] && cycMap[cycClosedKey].start === cycYmd(cycPrevClose) && cycMap[cycClosedKey].end === cycDateB && cycMap[cycClosedKey].unpaid === 450000 && cycMap[cycClosedKey].unpaidCount === 3 && cycMap[cycClosedKey].pending === 0, JSON.stringify(cycMap[cycClosedKey]));
+  t('kỳ chưa chốt: khoản gán đè cardCycle nằm riêng pending 400k, không vào unpaid', !!cycMap[cycNextKey] && cycMap[cycNextKey].start === cycClosedKey && cycMap[cycNextKey].end === cycYmd(cycDayBefore(cycNextClose)) && cycMap[cycNextKey].unpaid === 0 && cycMap[cycNextKey].unpaidCount === 0 && cycMap[cycNextKey].pending === 400000 && cycMap[cycNextKey].pendingCount === 1, JSON.stringify(cycMap[cycNextKey]));
+  t('summary.cards tổng nợ thẻ tách billed/pending', cycSumRes.cards && cycSumRes.cards[cycleCardId] === 950000 && cycSumRes.cardsBilled && cycSumRes.cardsBilled[cycleCardId] === 550000 && cycSumRes.cardsPending && cycSumRes.cardsPending[cycleCardId] === 400000, JSON.stringify({ cards: cycSumRes.cards, billed: cycSumRes.cardsBilled, pending: cycSumRes.cardsPending }));
+  const payCycle = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: cycClosedKey, date: TODAY_BKK });
+  t('trả sao kê theo kỳ chỉ trừ khoản đã lên sao kê trong kỳ (net CR)', payCycle.ok === true && payCycle.count === 3 && payCycle.amount === 450000 && payCycle.cycle === cycClosedKey, JSON.stringify(payCycle).slice(0, 160));
   const sumAfterPay = await call({ action: 'summary', token: tokenL, month: CM });
   const cycAfter = {};
   ((sumAfterPay.cardCycles && sumAfterPay.cardCycles[cycleCardId]) || []).forEach(function (c) { cycAfter[c.key] = c; });
-  t('sau trả kỳ 21/12: kỳ đó hết nợ, các kỳ khác giữ nguyên', !!cycAfter['2026-12-21'] && cycAfter['2026-12-21'].unpaid === 0 && cycAfter['2026-12-21'].paid === 450000 && cycAfter['2026-12-21'].paidCount === 3 && cycAfter['2026-12-21'].paidAt === TODAY_BKK && !!cycAfter['2026-11-21'] && cycAfter['2026-11-21'].unpaid === 100000 && !!cycAfter['2027-01-21'] && cycAfter['2027-01-21'].unpaid === 400000, JSON.stringify(cycAfter).slice(0, 350));
-  t('tổng chưa trả còn 500k sau trả kỳ', sumAfterPay.cards && sumAfterPay.cards[cycleCardId] === 500000 && sumAfterPay.cardsPaid && sumAfterPay.cardsPaid[cycleCardId] === 450000, JSON.stringify({ cards: sumAfterPay.cards, paid: sumAfterPay.cardsPaid }));
-  const payOld = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: '2026-11-21', date: TODAY_BKK });
-  const payNew = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: '2027-01-21', date: TODAY_BKK });
-  t('trả các kỳ còn lại đúng số tiền', payOld.ok === true && payOld.count === 1 && payOld.amount === 100000 && payNew.ok === true && payNew.count === 1 && payNew.amount === 400000, JSON.stringify({ payOld: payOld, payNew: payNew }).slice(0, 240));
+  t('sau trả kỳ đã chốt: kỳ đó hết nợ, kỳ khác và pending giữ nguyên', !!cycAfter[cycClosedKey] && cycAfter[cycClosedKey].unpaid === 0 && cycAfter[cycClosedKey].paid === 450000 && cycAfter[cycClosedKey].paidCount === 3 && cycAfter[cycClosedKey].paidAt === TODAY_BKK && !!cycAfter[cycPrevKey] && cycAfter[cycPrevKey].unpaid === 100000 && !!cycAfter[cycNextKey] && cycAfter[cycNextKey].unpaid === 0 && cycAfter[cycNextKey].pending === 400000, JSON.stringify(cycAfter).slice(0, 380));
+  t('tổng còn nợ 500k sau trả: billed 100k + pending 400k', sumAfterPay.cards && sumAfterPay.cards[cycleCardId] === 500000 && sumAfterPay.cardsPaid && sumAfterPay.cardsPaid[cycleCardId] === 450000 && sumAfterPay.cardsBilled && sumAfterPay.cardsBilled[cycleCardId] === 100000 && sumAfterPay.cardsPending && sumAfterPay.cardsPending[cycleCardId] === 400000, JSON.stringify({ cards: sumAfterPay.cards, paid: sumAfterPay.cardsPaid, billed: sumAfterPay.cardsBilled, pending: sumAfterPay.cardsPending }));
+  const payFuture = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: cycNextKey, date: TODAY_BKK });
+  t('không cho trả kỳ chưa chốt (pending)', payFuture.ok !== true, payFuture.error || '');
+  const payOld = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: cycPrevKey, date: TODAY_BKK });
+  t('trả kỳ cũ còn lại đúng số tiền', payOld.ok === true && payOld.count === 1 && payOld.amount === 100000, JSON.stringify(payOld).slice(0, 180));
   const payBadCycle = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: 'bad-cycle', date: TODAY_BKK });
   t('cycle sai định dạng -> bị chặn', payBadCycle.ok !== true);
+  const payBadDate = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: cycleCardId, cycle: '2026-02-31', date: TODAY_BKK });
+  t('cycle ngày không tồn tại -> bị chặn', payBadDate.ok !== true);
   for (const cr of cycleRows) await call({ action: 'deleteExpense', token: tokenL, id: cr.id });
   await call({ action: 'deleteExpense', token: tokenL, id: 'mx-cyc-cr1' });
   if (cycleCardId) {

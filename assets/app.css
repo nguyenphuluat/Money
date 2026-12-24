@@ -1661,8 +1661,16 @@ input[type="date"].input::-webkit-inner-spin-button { display: none; }
 .credit-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .credit-cycle-list { display: grid; gap: 6px; margin-top: 6px; }
 .credit-cycle-item { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface-field); }
-.credit-cycle-item > b { font-size: var(--text-caption); font-weight: 600; color: var(--ink-2); }
+.credit-cycle-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.credit-cycle-head > b { font-size: var(--text-caption); font-weight: 600; color: var(--ink-2); }
 .credit-cycle-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--text-caption); }
+.credit-cycle-row--pending { color: var(--ink-2); }
+.credit-cycle-row--pending b { color: var(--ink); }
+.credit-cycle-tag { font-size: 11px; font-weight: 600; color: var(--warn-ink, #8a5a00); background: var(--warn-soft, #fff3d6); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.credit-cycle-tag--pending { color: var(--warn-ink, #8a5a00); background: var(--warn-soft, #fff3d6); }
+.credit-cycle-tag--due { color: var(--danger-ink, #a12626); background: var(--danger-soft, #fde8e8); }
+.credit-cycle-tag--paid { color: var(--ok-ink, #216e39); background: var(--ok-soft, #e6f4ea); }
+.credit-card-split { color: var(--ink-2); }
 .credit-cycle-paid { font-size: var(--text-caption); color: var(--muted); }
 .purchase-balance.is-dim { opacity: .55; }
 .asset-owner-filter { margin-bottom: 4px; }

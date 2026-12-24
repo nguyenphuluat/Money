@@ -49,7 +49,7 @@ var TABS = {
              'cancelledBy', 'cancelledAt', 'cancelReason', 'rejectNote',
              'urgent', 'urgentAt', 'urgentBy', 'urgentAck', 'urgentAckAt', 'urgentAckNote',
              'loanId', 'assetId', 'childId', 'childRequestId',
-             'paymentMethod', 'cardId', 'cardPaidAt', 'searchText'],
+             'paymentMethod', 'cardId', 'cardPaidAt', 'cardCycle', 'searchText'],
   assets: ['id', 'name', 'type', 'symbol', 'owner', 'unit', 'place', 'note',
            'quantity', 'cost', 'price', 'priceDate', 'status', 'realized', 'priceHistory',
            'createdAt', 'createdBy', 'termMonths', 'startDate', 'interestRate'],
@@ -936,7 +936,8 @@ function buildExpenses(rows) {
       childRequestId: str(r.childRequestId),
       paymentMethod: str(r.paymentMethod) === 'credit' ? 'credit' : 'cash',
       cardId: str(r.cardId),
-      cardPaidAt: isoValue(r.cardPaidAt)
+      cardPaidAt: isoValue(r.cardPaidAt),
+      cardCycle: str(r.cardCycle)
     };
   });
 }
@@ -1235,11 +1236,12 @@ function doUpdateExpense(me, body) {
       patch.paymentMethod = 'credit';
       patch.cardId = str(card.id);
       // Đổi sang thẻ khác thì khoản này coi như chưa trả sao kê trên thẻ mới.
-      if (str(row.cardId) !== str(card.id)) patch.cardPaidAt = '';
+      if (str(row.cardId) !== str(card.id)) { patch.cardPaidAt = ''; patch.cardCycle = ''; }
     } else {
       patch.paymentMethod = 'cash';
       patch.cardId = '';
       patch.cardPaidAt = '';
+      patch.cardCycle = '';
     }
   }
 
@@ -1248,6 +1250,12 @@ function doUpdateExpense(me, body) {
       throw new Error('Khoản này gắn với tài sản hoặc yêu cầu của con, không sửa ngày mua tại đây.');
     }
     patch.purchasedAt = loanDay(body.purchasedAt, 'mua');
+  }
+
+  if (body.cardCycle !== undefined && (str(row.paymentMethod) === 'credit' || str(body.paymentMethod) === 'credit')) {
+    var cycleOver = str(body.cardCycle).trim();
+    if (cycleOver && !nfValidYmd(cycleOver)) throw new Error('Kỳ sao kê không hợp lệ.');
+    patch.cardCycle = cycleOver;
   }
 
   if (isRequester && isOn(row.urgent) && str(row.urgentAck)) {
@@ -1377,12 +1385,12 @@ function doCancel(me, body) {
 function nfPaymentPatch(body) {
   var method = str(body.paymentMethod);
   if (method !== 'cash' && method !== 'credit') throw new Error('Chọn phương thức thanh toán.');
-  if (method !== 'credit') return { paymentMethod: 'cash', cardId: '', cardPaidAt: '' };
+  if (method !== 'credit') return { paymentMethod: 'cash', cardId: '', cardPaidAt: '', cardCycle: '' };
   var cardId = str(body.cardId);
   var card = cardId ? nfFind('creditCards', cardId) : null;
   if (!card) throw new Error('Chọn thẻ tín dụng đã lưu.');
   if (!isOn(card.active)) throw new Error('Thẻ này đã ngừng dùng. Chọn thẻ khác.');
-  return { paymentMethod: 'credit', cardId: str(card.id), cardPaidAt: '' };
+  return { paymentMethod: 'credit', cardId: str(card.id), cardPaidAt: '', cardCycle: '' };
 }
 
 function nfPurchaseMoment(row, pay, body) {
@@ -1413,7 +1421,8 @@ function doPurchase(me, body) {
     purchasedAt: moment.purchasedAt,
     paymentMethod: pay.paymentMethod,
     cardId: pay.cardId,
-    cardPaidAt: pay.cardPaidAt
+    cardPaidAt: pay.cardPaidAt,
+    cardCycle: pay.cardCycle
   });
   return { ok: true, purchasedAt: moment.purchasedAt, dateType: moment.dateType, paymentMethod: pay.paymentMethod, cardId: pay.cardId, cardPaidAt: pay.cardPaidAt };
 }
@@ -1437,7 +1446,8 @@ function doUnpurchaseExpense(me, body) {
     purchasedAt: '',
     paymentMethod: 'cash',
     cardId: '',
-    cardPaidAt: ''
+    cardPaidAt: '',
+    cardCycle: ''
   };
   if (urgent) {
     var agreed = {};
@@ -1490,6 +1500,7 @@ function doUrgentPurchase(me, body) {
     paymentMethod: pay.paymentMethod,
     cardId: pay.cardId,
     cardPaidAt: pay.cardPaidAt,
+    cardCycle: pay.cardCycle,
     agreed: JSON.stringify(agreed)
   });
   return { ok: true, purchasedAt: moment.purchasedAt, urgentAt: urgentAt, dateType: moment.dateType, paymentMethod: pay.paymentMethod, cardId: pay.cardId, cardPaidAt: pay.cardPaidAt };
@@ -1613,6 +1624,32 @@ function nfCardCycle(card, value) {
   return { key: nfYmdFromUtc(close), start: nfYmdFromUtc(start), end: nfYmdFromUtc(end), statementDay: s };
 }
 
+function nfValidYmd(value) {
+  var s = str(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  var d = new Date(s + 'T00:00:00.000Z');
+  return !isNaN(d.getTime()) && nfYmdFromUtc(d) === s;
+}
+
+function nfCycleFromKey(key) {
+  var p = nfDayParts(key);
+  if (!p) return null;
+  var startM = p.m - 1, startY = p.y;
+  if (startM < 1) { startM = 12; startY -= 1; }
+  var close = new Date(Date.UTC(p.y, p.m - 1, p.d));
+  var start = new Date(Date.UTC(startY, startM - 1, p.d));
+  var end = new Date(close.getTime() - 86400000);
+  return { key: nfYmdFromUtc(close), start: nfYmdFromUtc(start), end: nfYmdFromUtc(end), statementDay: p.d };
+}
+
+// Kỳ sao kê của một khoản thẻ: có thể gán đè kỳ (cardCycle) khi giao dịch
+// ngày thường nhưng ngân hàng hạch toán sang sao kê kế tiếp.
+function nfExpenseCycle(card, row) {
+  var override = str(row && row.cardCycle);
+  if (override && nfValidYmd(override)) return nfCycleFromKey(override) || nfCardCycle(card, override);
+  return nfCardCycle(card, (row && (row.purchasedAt || row.created)) || '');
+}
+
 function doAddCardCredit(me, body) {
   nfParent(me);
   var card = nfFind('creditCards', body.cardId || body.id);
@@ -1654,8 +1691,11 @@ function doPayCreditCardStatement(me, body) {
   if (!card) throw new Error('Thẻ không còn tồn tại.');
   var paidAt = nfDay(body.date);
   var cycleArg = str(body.cycle || body.cycleKey || body.statementCycle);
-  if (cycleArg && !/^\d{4}-\d{2}-\d{2}$/.test(cycleArg)) {
+  if (cycleArg && !nfValidYmd(cycleArg)) {
     throw new Error('Kỳ sao kê không hợp lệ.');
+  }
+  if (cycleArg && cycleArg > dayValue(new Date())) {
+    throw new Error('Kỳ sao kê chưa chốt, chưa thể ghi đã trả.');
   }
   var count = 0;
   var amount = 0;
@@ -1665,7 +1705,7 @@ function doPayCreditCardStatement(me, body) {
   cardRows.forEach(function (r) {
     if (str(r.cardId) === str(card.id) && str(r.status) === 'purchased' &&
         str(r.paymentMethod) === 'credit' && !str(r.cardPaidAt)) {
-      if (cycleArg && nfCardCycle(card, r.purchasedAt || r.created).key !== cycleArg) return;
+      if (cycleArg && nfExpenseCycle(card, r).key !== cycleArg) return;
       updateById('expenses', r.id, { cardPaidAt: paidAt });
       count++;
       amount += num(r.amount);
@@ -3557,6 +3597,7 @@ function nfSetChildPassword(me, body) {
     resetRowIndex: resetRowIndex,
     clearSections: clearSections,
     buildSearchText: nfBuildSearchText,
-    creditCycle: nfCardCycle
+    creditCycle: nfCardCycle,
+    expenseCycle: nfExpenseCycle
   };
 }

@@ -98,11 +98,15 @@ ok('assets mua/bán trong tháng', s.assets && s.assets.boughtMonth === 10100000
 ok('thẻ chưa trả theo thẻ', s.cards && s.cards['card-1'] === 500000, JSON.stringify(s.cards));
 {
   const cycCard = (s.cardCycles || {})['card-1'] || [];
-  const cycMain = cycCard.filter(function (c) { return c.key === CM + '-20'; })[0] || {};
+  const cycKey = CM + '-20';
+  const todayStr = bkkNow.getUTCFullYear() + '-' + pad(bkkNow.getUTCMonth() + 1) + '-' + pad(bkkNow.getUTCDate());
+  const cycFuture = cycKey > todayStr;
+  const cycMain = cycCard.filter(function (c) { return c.key === cycKey; })[0] || {};
   const parts = CM.split('-');
   const prev = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 2, 20));
   const prevYmd = prev.getUTCFullYear() + '-' + pad(prev.getUTCMonth() + 1) + '-20';
-  ok('thẻ: kỳ sao kê theo statementDay + đã trả', cycCard.length === 1 && cycMain.start === prevYmd && cycMain.end === D(19) && cycMain.unpaid === 500000 && cycMain.unpaidCount === 1 && cycMain.paid === 300000 && cycMain.paidCount === 1 && cycMain.paidAt === D(7), JSON.stringify(cycCard));
+  ok('thẻ: kỳ sao kê theo statementDay + đã trả + tách pending', cycCard.length === 1 && cycMain.start === prevYmd && cycMain.end === D(19) && cycMain.unpaid === (cycFuture ? 0 : 500000) && cycMain.unpaidCount === (cycFuture ? 0 : 1) && cycMain.pending === (cycFuture ? 500000 : 0) && cycMain.pendingCount === (cycFuture ? 1 : 0) && cycMain.paid === 300000 && cycMain.paidCount === 1 && cycMain.paidAt === D(7), JSON.stringify(cycCard));
+  ok('thẻ: cardsBilled/cardsPending khớp unpaid/pending', s.cardsBilled && s.cardsBilled['card-1'] === (cycFuture ? 0 : 500000) && s.cardsPending && s.cardsPending['card-1'] === (cycFuture ? 500000 : 0), JSON.stringify({ billed: s.cardsBilled, pending: s.cardsPending }));
 }
 ok('counts todo/loansDue/childPending', s.counts && s.counts.todo === 3 && s.counts.loansDue === 1 && s.counts.childPending === 1, JSON.stringify(s.counts));
 ok('perPerson', s.perPerson && s.perPerson.luat && s.perPerson.luat.income === 30100000 && s.perPerson.luat.spent === 1870000 && s.perPerson.thuong.income === 5000000 && s.perPerson.thuong.spent === 60000, JSON.stringify(s.perPerson));

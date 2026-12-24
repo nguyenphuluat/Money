@@ -588,6 +588,11 @@ import * as api from './api.js';
     return y + '-' + pad2(m) + '-' + pad2(d);
   }
 
+  function todayYmd() {
+    var now = new Date();
+    return ymdParts(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  }
+
   // Kỳ sao kê kết thúc ngày statementDay hằng tháng: từ statementDay tháng
   // trước tới hết ngày liền trước statementDay tháng này (giống backend).
   function statementCycle(card, value) {
@@ -609,6 +614,97 @@ import * as api from './api.js';
       end: ymdParts(end.getFullYear(), end.getMonth() + 1, end.getDate()),
       statementDay: s
     };
+  }
+
+  function cycleFromKey(key) {
+    var p = dayPartsOf(key);
+    if (!p) return null;
+    var startY = p.y, startM = p.m - 1;
+    if (startM < 1) { startM = 12; startY -= 1; }
+    var start = new Date(startY, startM - 1, p.d);
+    var close = new Date(p.y, p.m - 1, p.d);
+    var end = new Date(p.y, p.m - 1, p.d - 1);
+    return {
+      key: ymdParts(close.getFullYear(), close.getMonth() + 1, close.getDate()),
+      start: ymdParts(start.getFullYear(), start.getMonth() + 1, start.getDate()),
+      end: ymdParts(end.getFullYear(), end.getMonth() + 1, end.getDate()),
+      statementDay: p.d
+    };
+  }
+
+  function shiftCycleKey(key, months) {
+    var p = dayPartsOf(key);
+    if (!p) return '';
+    var d = new Date(p.y, p.m - 1 + (Number(months) || 0), p.d);
+    return ymdParts(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  }
+
+  function expenseCycle(card, e) {
+    var over = e && e.cardCycle ? String(e.cardCycle) : '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(over)) {
+      var cyc = cycleFromKey(over);
+      if (cyc) return cyc;
+    }
+    return statementCycle(card, (e && (e.purchasedAt || e.created)) || '');
+  }
+
+  function renderExpenseCycleSelect(cardId, dateValue, selectedKey) {
+    var sel = $('#expCycle');
+    var wrap = $('#expCycleWrap');
+    if (!sel || !wrap) return;
+    var card = findCard(cardId);
+    if (!card) { wrap.hidden = true; return; }
+    var base = statementCycle(card, dateValue || new Date().toISOString());
+    var prevKey = shiftCycleKey(base.key, -1);
+    var nextKey = shiftCycleKey(base.key, 1);
+    var current = String(selectedKey || '');
+    var choices = [
+      { value: '', label: 'Tự động theo ngày mua · ' + cycleLabel(base) }
+    ];
+    function addChoice(value, label) {
+      if (!value || choices.some(function (c) { return c.value === value; })) return;
+      choices.push({ value: value, label: label });
+    }
+    addChoice(prevKey, 'Kỳ trước (ghi đè) · ' + cycleLabel(cycleFromKey(prevKey)));
+    addChoice(base.key, 'Ghim kỳ này (ghi đè) · ' + cycleLabel(base));
+    addChoice(nextKey, 'Kỳ kế tiếp (chờ lên sao kê) · ' + cycleLabel(cycleFromKey(nextKey)));
+    if (current) addChoice(current, 'Kỳ đã ghim · ' + cycleLabel(cycleFromKey(current)));
+    sel.innerHTML = choices.map(function (c) {
+      return '<option value="' + esc(c.value) + '"' + (c.value === current ? ' selected' : '') + '>' + esc(c.label) + '</option>';
+    }).join('');
+    if (!choices.some(function (c) { return c.value === current; })) sel.value = '';
+    wrap.hidden = false;
+  }
+
+  function syncExpenseCycleField(forceSelected) {
+    var wrap = $('#expCycleWrap');
+    var sel = $('#expCycle');
+    if (!wrap) return;
+    var editing = state.editingExpense ? findExpense(state.editingExpense) : null;
+    if (!editing || editing.status !== 'purchased' || editing.requester !== state.user || editing.cardPaidAt ||
+        editing.assetId || editing.childId || editing.childRequestId) {
+      wrap.hidden = true;
+      return;
+    }
+    var paySel = $('#expPayment');
+    if (!paySel || paySel.value !== 'credit') {
+      wrap.hidden = true;
+      return;
+    }
+    var cardSel = $('#expCard');
+    var cardId = cardSel ? cardSel.value : editing.cardId;
+    if (!cardId || cardId === '__new') {
+      wrap.hidden = true;
+      return;
+    }
+    var selected = forceSelected !== undefined
+      ? String(forceSelected || '')
+      : (sel && sel.options.length ? sel.value : String(editing.cardCycle || ''));
+    renderExpenseCycleSelect(
+      cardId,
+      $('#expDate') ? $('#expDate').value : editing.purchasedAt,
+      selected
+    );
   }
 
   function cycleLabel(cycle) {
@@ -633,13 +729,15 @@ import * as api from './api.js';
       });
     }
     var map = {};
+    var today = todayYmd();
     (state.data.expenses || []).forEach(function (e) {
       if (e.status !== 'purchased' || e.paymentMethod !== 'credit' || e.cardId !== cardId) return;
-      var cyc = statementCycle(card, e.purchasedAt || e.created);
+      var cyc = expenseCycle(card, e);
       if (!map[cyc.key]) {
         map[cyc.key] = {
           key: cyc.key, start: cyc.start, end: cyc.end,
-          unpaid: 0, unpaidCount: 0, paid: 0, paidCount: 0, paidAt: ''
+          unpaid: 0, unpaidCount: 0, pending: 0, pendingCount: 0,
+          paid: 0, paidCount: 0, paidAt: ''
         };
       }
       var ent = map[cyc.key];
@@ -647,11 +745,23 @@ import * as api from './api.js';
       if (e.cardPaidAt) {
         ent.paid += amt; ent.paidCount += 1;
         if (!ent.paidAt || atTime(e.cardPaidAt) > atTime(ent.paidAt)) ent.paidAt = e.cardPaidAt;
+      } else if (cyc.key > today) {
+        ent.pending += amt; ent.pendingCount += 1;
       } else {
         ent.unpaid += amt; ent.unpaidCount += 1;
       }
     });
     return Object.keys(map).sort().map(function (key) { return map[key]; });
+  }
+
+  function creditCardBilledTotal(cardId) {
+    if (summaryOk() && state.summary.cardsBilled && state.summary.cardsBilled[cardId] !== undefined) return state.summary.cardsBilled[cardId];
+    return creditCardCycles(cardId).reduce(function (s, c) { return s + (Number(c.unpaid) || 0); }, 0);
+  }
+
+  function creditCardPendingTotal(cardId) {
+    if (summaryOk() && state.summary.cardsPending && state.summary.cardsPending[cardId] !== undefined) return state.summary.cardsPending[cardId];
+    return creditCardCycles(cardId).reduce(function (s, c) { return s + (Number(c.pending) || 0); }, 0);
   }
 
   function creditCardUnpaid(cardId) {
@@ -2290,7 +2400,10 @@ import * as api from './api.js';
             if (payEl) { payEl.value = 'credit'; payEl.dispatchEvent(new Event('change', { bubbles: true })); }
             var cardEl = document.getElementById('expCard');
             var newId = saved && saved.card ? saved.card.id : '';
-            if (cardEl && newId) cardEl.value = newId;
+            if (cardEl && newId) {
+              cardEl.value = newId;
+              cardEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
           }
         } else if (afterPurchase) {
           openPurchase(afterPurchase, !!afterUrgent);
@@ -2317,7 +2430,7 @@ import * as api from './api.js';
     state.featureCardCycle = cycleKeyValue || null;
     var body = '<p class="purchase-q">Trả sao kê <b>' + esc(cardLabel(card)) + '</b>' + (cycle ? ' · <b>' + esc(cycleLabel(cycle)) + '</b>' : '') + '?</p>' +
       '<p class="purchase-amount">' + (amount < 0 ? signedMoney(amount) : money(amount)) + '</p>' +
-      (cycle ? '<p class="form-note">' + icon('info', 16) + '<span>Kỳ ' + esc(cycle.start) + ' → ' + esc(cycle.end) + '. Chỉ các khoản thuộc kỳ này được ghi đã trả; các kỳ sau vẫn chờ trả tiếp.</span></p>' : '') +
+      (cycle ? '<p class="form-note">' + icon('info', 16) + '<span>Kỳ ' + esc(cycle.start) + ' → ' + esc(cycle.end) + '. Chỉ các khoản đã lên sao kê thuộc kỳ này được ghi đã trả; khoản chờ lên sao kê và các kỳ khác vẫn để nguyên.</span></p>' : '') +
       '<div class="field"><span>Ngày đã trả sao kê</span><input class="input" id="fCardPaidDate" type="date" value="' + dateInputValue(new Date().toISOString()) + '"></div>' +
       '<p class="form-note">' + icon('info', 16) + '<span>Tiền sẽ trừ vào số dư tại ngày này theo đúng kỳ sao kê (đã trừ khoản hoàn tiền CR trong kỳ nếu có).</span></p>';
     openFeatureSheet('Đã trả sao kê', 'Xác nhận đã thanh toán sao kê của thẻ.', body,
@@ -2420,14 +2533,35 @@ import * as api from './api.js';
     html += '<div class="credit-card-list">' + cards.map(function (card) {
       var unpaid = creditCardUnpaid(card.id);
       var paid = creditCardPaidTotal(card.id);
+      var billed = creditCardBilledTotal(card.id);
+      var pending = creditCardPendingTotal(card.id);
+      var todayKey = todayYmd();
       var cycles = creditCardCycles(card.id);
       var meta = [card.name || '', card.statementDay ? 'Chốt ngày ' + card.statementDay : '', card.dueDay ? 'Hạn trả ngày ' + card.dueDay : ''].filter(Boolean).join(' · ');
       var displayCycles = cycles.slice().reverse();
       var cycleHtml = displayCycles.length ? '<div class="credit-cycle-list">' + displayCycles.map(function (c) {
         var cUnpaid = Number(c.unpaid) || 0;
+        var cPending = Number(c.pending) || 0;
         var cPaid = Number(c.paid) || 0;
         var cCount = Number(c.unpaidCount) || 0;
+        var cPendingCount = Number(c.pendingCount) || 0;
         var pCount = Number(c.paidCount) || 0;
+        var isFutureCycle = c.key > todayKey;
+        var statusText = '';
+        var statusClass = '';
+        if (isFutureCycle) {
+          statusText = 'Chưa lên sao kê';
+          statusClass = 'credit-cycle-tag--pending';
+        } else if (cUnpaid < -0.5) {
+          statusText = 'Dư có';
+          statusClass = 'credit-cycle-tag--paid';
+        } else if (cCount || Math.abs(cUnpaid) > 0.5) {
+          statusText = pCount ? 'Trả một phần' : 'Đã chốt · chưa trả';
+          statusClass = 'credit-cycle-tag--due';
+        } else if (pCount) {
+          statusText = 'Đã trả đủ';
+          statusClass = 'credit-cycle-tag--paid';
+        }
         var lines = '';
         if (cCount || Math.abs(cUnpaid) > 0.5) {
           var unpaidText = cUnpaid < -0.5 ? 'Dư có: <b>' + money(Math.abs(cUnpaid)) + '</b>'
@@ -2437,17 +2571,28 @@ import * as api from './api.js';
             (cUnpaid > 0.5 ? '<button class="btn btn--primary btn--sm" type="button" data-act="pay-card" data-id="' + esc(card.id) + '" data-cycle="' + esc(c.key) + '">Đã trả sao kê kỳ này</button>' : '') +
             '</div>';
         }
+        if (cPendingCount || Math.abs(cPending) > 0.5) {
+          var pendingText = cPending < -0.5 ? 'Giảm trừ chờ sao kê: <b>' + money(Math.abs(cPending)) + '</b>'
+            : (isFutureCycle ? 'Chờ lên sao kê kỳ sau: <b>' : 'Chờ lên sao kê: <b>') + (cPending < 0 ? signedMoney(cPending) : money(cPending)) + '</b>';
+          lines += '<div class="credit-cycle-row credit-cycle-row--pending"><span>' + pendingText +
+            (cPendingCount ? ' · ' + cPendingCount + ' khoản' : '') + '</span></div>';
+        }
         if (pCount) {
-          lines += '<div class="credit-cycle-paid">Đã trả ' + money(cPaid) +
+          lines += '<div class="credit-cycle-paid">Đã trả: ' + money(cPaid) +
             (c.paidAt ? ' · ngày ' + fmtDate(c.paidAt) : '') + '</div>';
         }
         if (!lines) return '';
-        return '<div class="credit-cycle-item"><b>' + esc(cycleLabel(c)) + '</b>' + lines + '</div>';
+        return '<div class="credit-cycle-item">' +
+          '<div class="credit-cycle-head"><b>' + esc(cycleLabel(c)) + '</b>' +
+          (statusText ? '<span class="credit-cycle-tag ' + statusClass + '">' + statusText + '</span>' : '') +
+          '</div>' + lines + '</div>';
       }).filter(Boolean).join('') + '</div>' : '';
       return '<article class="card card-pad credit-card-item">' +
         '<div class="credit-card-main"><b>' + esc(cardLabel(card)) + '</b>' +
         (meta ? '<small>' + esc(meta) + '</small>' : '') +
-        '<small>Tổng chưa trả: <b>' + (unpaid < -0.5 ? 'Dư có ' + money(Math.abs(unpaid)) : (unpaid < 0 ? signedMoney(unpaid) : money(unpaid))) + '</b>' + (paid ? ' · Tổng đã trả: ' + money(paid) : '') + (card.active === false ? ' · Ngừng dùng' : '') + '</small>' +
+        '<small>Tổng dư nợ thẻ (mọi kỳ): <b>' + (unpaid < -0.5 ? 'Dư có ' + money(Math.abs(unpaid)) : (unpaid < 0 ? signedMoney(unpaid) : money(unpaid))) + '</b>' + (paid ? ' · Tổng đã trả: ' + money(paid) : '') + (card.active === false ? ' · Ngừng dùng' : '') + '</small>' +
+        '<small class="credit-card-split">Đã lên sao kê · chưa trả: <b>' + (billed < -0.5 ? 'Dư có ' + money(Math.abs(billed)) : (billed < 0 ? signedMoney(billed) : money(billed))) + '</b>' +
+        ' · Chưa lên sao kê: <b>' + (pending < -0.5 ? 'Dư có ' + money(Math.abs(pending)) : (pending < 0 ? signedMoney(pending) : money(pending))) + '</b></small>' +
         cycleHtml + '</div>' +
         '<div class="credit-card-actions">' +
         (unpaid > 0 && !cycles.length ? '<button class="btn btn--primary btn--sm" type="button" data-act="pay-card" data-id="' + esc(card.id) + '">Đã trả sao kê</button>' : '') +
@@ -4826,6 +4971,7 @@ import * as api from './api.js';
 
     var editing = !!expense;
     state.editingExpense = editing ? expense.id : null;
+    if ($('#expCycle')) $('#expCycle').innerHTML = '';
     var canPayEdit = editing && expense.status === 'purchased' && !expense.assetId && !expense.childId && !expense.childRequestId;
 
     $('#expenseTitle').textContent = payOnly ? 'Đổi cách thanh toán' : (editing ? 'Sửa yêu cầu chi' : 'Tạo yêu cầu chi');
@@ -4878,6 +5024,7 @@ import * as api from './api.js';
         if (hasCard) cardSel.value = expense.cardId;
       }
       if (cardWrap) cardWrap.hidden = !isCredit;
+      syncExpenseCycleField(isCredit ? (expense.cardCycle || '') : '');
       syncSegFor('expPayment');
       var payHint = $('#expPaymentHint');
       if (payHint) payHint.textContent = isCredit
@@ -5051,6 +5198,15 @@ import * as api from './api.js';
       if (!dateVal) { markFieldError($('#expDate'), 'Chọn ngày mua.'); $('#expDate').focus(); return; }
       if (dateVal !== dateInputValue(editing.purchasedAt)) datePatch = { purchasedAt: dateVal };
     }
+    var cyclePatch = null;
+    if (editing && editing.status === 'purchased' && !payOnly && !editing.cardPaidAt && !editing.assetId && !editing.childId && !editing.childRequestId) {
+      var cycleSel = $('#expCycle');
+      var cycleWrap = $('#expCycleWrap');
+      if (payMethod === 'credit' && cycleSel && cycleWrap && !cycleWrap.hidden) {
+        var cycleVal = cycleSel.value || '';
+        if (cycleVal !== String(editing.cardCycle || '')) cyclePatch = { cardCycle: cycleVal };
+      }
+    }
     if (payOnly && !payPatch && !datePatch) {
       showFormError('Chưa thay đổi cách thanh toán hay ngày mua.');
       return;
@@ -5064,17 +5220,25 @@ import * as api from './api.js';
             : { id: editing.id, title: title, amount: amount, category: category, reason: reason };
           if (payPatch) { payload.paymentMethod = payPatch.paymentMethod; payload.cardId = payPatch.cardId; }
           if (datePatch) payload.purchasedAt = datePatch.purchasedAt;
+          if (cyclePatch) payload.cardCycle = cyclePatch.cardCycle;
           await api.updateExpense(payload);
           editing.title = title;
           editing.amount = amount;
           editing.category = category;
           editing.reason = reason;
           if (payPatch) {
+            var prevCardId = editing.cardId || '';
             editing.paymentMethod = payPatch.paymentMethod;
             editing.cardId = payPatch.paymentMethod === 'credit' ? payPatch.cardId : '';
-            if (payPatch.paymentMethod !== 'credit') editing.cardPaidAt = '';
-            else if (editing.cardId !== payPatch.cardId) editing.cardPaidAt = '';
+            if (payPatch.paymentMethod !== 'credit') {
+              editing.cardPaidAt = '';
+              editing.cardCycle = '';
+            } else if (editing.cardId !== prevCardId) {
+              editing.cardPaidAt = '';
+              editing.cardCycle = '';
+            }
           }
+          if (cyclePatch) editing.cardCycle = cyclePatch.cardCycle;
 
           if (datePatch) editing.purchasedAt = datePatch.purchasedAt;
 
@@ -6374,7 +6538,10 @@ import * as api from './api.js';
         if (expPayHint) expPayHint.textContent = ev.target.value === 'credit'
           ? 'Khoản này sẽ chưa trừ số dư cho đến khi bạn trả sao kê thẻ.'
           : 'Khoản này sẽ trừ số dư ngay khi lưu.';
+        syncExpenseCycleField();
       }
+      if (ev.target && ev.target.id === 'expCard') syncExpenseCycleField('');
+      if (ev.target && ev.target.id === 'expDate') syncExpenseCycleField();
       if (ev.target && ev.target.id === 'purchaseMethod') {
         if (ev.target.value === 'cash' || ev.target.value === 'credit') clearFieldError(ev.target);
         var wrap = document.getElementById('purchaseCardWrap');
