@@ -17,9 +17,9 @@
 <link rel="preconnect" href="https://sochitieu.ongluatlangvang.workers.dev" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="modulepreload" href="assets/app.min.js?v=20261224213111">
+  <link rel="modulepreload" href="assets/app.min.js?v=20261225201421">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&amp;display=swap">
-  <link rel="stylesheet" href="assets/app.min.css?v=20261224213111">
+  <link rel="stylesheet" href="assets/app.min.css?v=20261225201421">
 </head>
 <body>
 
@@ -250,6 +250,13 @@
             <p>Lỡ bấm nhầm “Đã mua” thì sửa thành chưa mua tại đây.</p>
           </div>
           <button class="btn btn--ghost" type="button" data-act="unpurchase-current">Chưa mua</button>
+        </div>
+        <div class="exp-unpurchase" id="expRefundWrap" hidden>
+          <div>
+            <b id="expRefundTitle">Hoàn tiền đơn hàng</b>
+            <p id="expRefundNote">Ghi nhận tiền hoàn trả cho khoản chi này.</p>
+          </div>
+          <button class="btn btn--ghost" id="expRefundBtn" type="button" data-act="refund-current">Hoàn tiền</button>
         </div>
         <div class="form-note" id="expNotice"></div>
       </div>
@@ -707,6 +714,6 @@
   <noscript>
     <p style="padding:24px;font-family:sans-serif">Trang này cần JavaScript để chạy prototype. Hãy mở bằng trình duyệt có bật JavaScript.</p>
   </noscript>
-<script type="module" src="assets/app.min.js?v=20261224213111"></script>
+<script type="module" src="assets/app.min.js?v=20261225201421"></script>
 </body>
 </html>

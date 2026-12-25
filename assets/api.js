@@ -678,3 +678,7 @@ export function payCreditCardStatement(cardId, date, cycle) {
 export function addCardCredit(values) {
   return post('addCardCredit', values);
 }
+
+export function refundExpense(id) {
+  return post('refundExpense', { id: id });
+}

@@ -491,7 +491,7 @@ import * as api from './api.js';
     var totalIn = data.incomes.reduce(function (s, i) { return s + i.amount; }, 0);
     var deducted = purchased.filter(function (e) { return !(e.paymentMethod === 'credit' && !e.cardPaidAt); });
     var creditUnpaid = purchased.filter(function (e) { return e.paymentMethod === 'credit' && !e.cardPaidAt; }).reduce(function (s, e) { return s + e.amount; }, 0);
-    var creditUnpaidCount = purchased.filter(function (e) { return e.paymentMethod === 'credit' && !e.cardPaidAt; }).length;
+    var creditUnpaidCount = purchased.filter(function (e) { return e.paymentMethod === 'credit' && !e.cardPaidAt && e.amount > 0; }).length;
     var totalOut = deducted.reduce(function (s, e) { return s + e.amount; }, 0);
     var todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999);
     var byToday = function (value) { var d = toDate(value); return !!d && d <= todayEnd; };
@@ -527,7 +527,7 @@ import * as api from './api.js';
       pending: pending, approved: approved,
       monthIn: monthIn, monthOtherIn: monthOtherIn, monthOut: monthOut, monthDebt: monthDebt,
       monthInCount: monthIncome.filter(isRealIncome).length,
-      monthOutCount: monthExpenses.filter(function (e) { return isConsumptionExpense(e) && !isRefundedChildSpend(e) && e.category !== 'card_refund'; }).length,
+      monthOutCount: monthExpenses.filter(function (e) { return isConsumptionExpense(e) && !isRefundedChildSpend(e) && e.category !== 'card_refund' && Number(e.amount) >= 0; }).length,
       monthDebtCount: monthExpenses.filter(isDebtExpense).length,
       urgentNeedAck: urgentNeedAck, urgentDisputed: urgentDisputed,
       creditUnpaid: creditUnpaid, creditUnpaidCount: creditUnpaidCount
@@ -1279,10 +1279,10 @@ import * as api from './api.js';
   function actionButtons(e) {
     var me = state.user;
     var out = [];
-    var isRefund = (Number(e.amount) || 0) < 0 || e.category === 'card_refund';
-    var delBtn = (e.assetId || e.childId || e.childRequestId) ? '' : '<button class="btn-icon btn-icon--danger" type="button" data-act="delete-req" data-id="' + e.id + '" aria-label="Xoá yêu cầu ' + esc(e.title) + '">' + icon('trash', 20) + '</button>';
-    var canPayOnly = e.status === 'purchased' && !e.assetId && !e.childId && !e.childRequestId && !isRefund;
-    var canEdit = !isRefund && (e.requester === me || canPayOnly) && ['pending', 'approved', 'purchased'].indexOf(e.status) !== -1 && !e.loanId;
+    var isRefund = (Number(e.amount) || 0) < 0 || e.category === 'card_refund' || !!e.refundOf;
+    var delBtn = (e.assetId || e.childId || e.childRequestId || e.refundedAt || e.refundOf) ? '' : '<button class="btn-icon btn-icon--danger" type="button" data-act="delete-req" data-id="' + e.id + '" aria-label="Xoá yêu cầu ' + esc(e.title) + '">' + icon('trash', 20) + '</button>';
+    var canPayOnly = e.status === 'purchased' && !e.assetId && !e.childId && !e.childRequestId && !isRefund && !e.refundedAt;
+    var canEdit = !isRefund && !e.refundedAt && (e.requester === me || canPayOnly) && ['pending', 'approved', 'purchased'].indexOf(e.status) !== -1 && !e.loanId;
     var editBtn = canEdit ? '<button class="btn btn--ghost btn--sm" type="button" data-act="edit-expense" data-id="' + e.id + '" aria-label="Sửa yêu cầu ' + esc(e.title) + '">Sửa</button>' : '';
     var urgentBtn = '<button class="btn btn--urgent btn--sm" type="button" data-act="urgent" data-id="' + e.id + '" aria-label="Chi gấp ' + esc(e.title) + '">' + icon('bolt', 15) + 'Chi gấp</button>';
 
@@ -1343,7 +1343,7 @@ import * as api from './api.js';
     var html = '<article class="req-card' + (closed ? ' is-closed' : '') + (e.urgent ? ' is-urgent' : '') + '" data-open="' + e.id + '">';
     html += '<div class="req-head"><div class="req-title-wrap">' +
       '<button class="req-title req-open" type="button" data-act="open-request" data-id="' + e.id + '">' + esc(e.title) + '</button>' +
-      pill(e.status) + urgentPill(e) + paymentPill(e) + (isRefundedChildSpend(e) ? statusChip('Đã hoàn tiền', 'ok') : '') + '</div>' +
+      pill(e.status) + urgentPill(e) + paymentPill(e) + (isRefundedChildSpend(e) ? statusChip('Đã hoàn tiền', 'ok') : '') + (e.refundedAt ? statusChip('Đã hoàn tiền', 'ok') : '') + '</div>' +
       '<span class="req-amount">' + (Number(e.amount) < 0 ? signedMoney(e.amount) : money(e.amount)) + '</span></div>';
     html += '<p class="req-reason od-clamp-2">' + esc(e.reason) + '</p>';
     html += '<div class="req-meta"><span>' + esc(nameOf(e.requester)) + ' gửi · ' + relTime(e.created) + '</span>' +
@@ -4788,7 +4788,9 @@ import * as api from './api.js';
         esc(urgentStateText(e)) + (e.urgentAckAt ? ' · ' + fmtDate(e.urgentAckAt) : '') +
         (e.urgentAckNote ? '<br>Lý do: ' + esc(e.urgentAckNote) : '') + '</dd></div>' : '') +
       (e.status === 'purchased' ? '<div class="fact"><dt>Đã mua</dt><dd>' + fmtDate(e.purchasedAt) + '</dd></div>' : '') +
-      (e.status === 'purchased' ? '<div class="fact"><dt>Thanh toán</dt><dd>' + (e.paymentMethod === 'credit' ? ((Number(e.amount) < 0 || e.category === 'card_refund' ? 'Hoàn tiền (CR) vào thẻ ' : 'Thẻ ') + esc(cardLabel(findCard(e.cardId))) + ' · ' + esc((expenseStatementInfo(e) || {}).detail || '')) : 'Tiền mặt / số dư · đã trừ') + '</dd></div>' : '') +
+      (e.status === 'purchased' ? '<div class="fact"><dt>Thanh toán</dt><dd>' + (e.paymentMethod === 'credit' ? ((Number(e.amount) < 0 || e.category === 'card_refund' ? 'Hoàn tiền (CR) vào thẻ ' : 'Thẻ ') + esc(cardLabel(findCard(e.cardId))) + ' · ' + esc((expenseStatementInfo(e) || {}).detail || '')) : (Number(e.amount) < 0 ? 'Tiền mặt / số dư · đã cộng lại' : 'Tiền mặt / số dư · đã trừ')) + '</dd></div>' : '') +
+      (e.refundOf ? '<div class="fact"><dt>Loại</dt><dd>Khoản hoàn tiền tự sinh</dd></div>' : '') +
+      (e.refundedAt ? '<div class="fact"><dt>Hoàn tiền</dt><dd>Đã hoàn tiền' + (e.refundId ? ' · ghi nhận lúc ' + fmtDate(e.refundedAt) : '') + '</dd></div>' : '') +
       (e.status === 'rejected' ? '<div class="fact"><dt>Từ chối bởi</dt><dd>' + esc(nameOf(e.rejectedBy)) + ' · ' + fmtDate(e.rejectedAt) +
         (e.rejectNote ? '<br>Lý do: ' + esc(e.rejectNote) : '') + '</dd></div>' : '') +
       (e.status === 'cancelled' ? '<div class="fact"><dt>Huỷ bởi</dt><dd>' + esc(nameOf(e.cancelledBy || e.requester)) + ' · ' + fmtDate(e.cancelledAt) +
@@ -4998,6 +5000,7 @@ import * as api from './api.js';
   function openExpenseForm(expense) {
     var form = $('#expenseForm');
     if (!form) return;
+    if (expense && (Number(expense.amount) < 0 || expense.category === 'card_refund' || expense.refundOf || expense.refundedAt)) return;
     var payOnly = !!expense && expense.requester !== state.user;
     if (expense && payOnly) {
       if (expense.status !== 'purchased' || expense.assetId || expense.childId || expense.childRequestId) return;
@@ -5037,6 +5040,32 @@ import * as api from './api.js';
     var unpurchaseWrap = $('#expUnpurchaseWrap');
     if (unpurchaseWrap) {
       unpurchaseWrap.hidden = !(editing && expense.status === 'purchased' && !expense.assetId && !expense.childId && !expense.childRequestId && !expense.cardPaidAt);
+    }
+    var refundWrap = $('#expRefundWrap');
+    if (refundWrap) {
+      var canRefund = !!(editing && expense.status === 'purchased' && !expense.loanId && !expense.assetId &&
+        !expense.childId && !expense.childRequestId && !expense.refundedAt && !expense.refundOf &&
+        !isAutoCategory(expense.category, 'expenses') && Number(expense.amount) > 0 && expense.category !== 'card_refund');
+      refundWrap.hidden = !canRefund;
+      if (canRefund) {
+        var refundNote = $('#expRefundNote');
+        var refundNoteText;
+        if (expense.paymentMethod === 'credit') {
+          var refundCard = findCard(expense.cardId);
+          if (expense.cardPaidAt) {
+            var nextCyc = refundCard ? statementCycle(refundCard, todayYmd()) : null;
+            refundNoteText = 'Khoản này đã trả sao kê ngày ' + fmtDate(expense.cardPaidAt) +
+              '. Hoàn tiền sẽ trừ vào tiền sao kê đợt sau' + (nextCyc ? ' · ' + cycleLabel(nextCyc) : '') + '.';
+          } else {
+            var origCyc = refundCard ? expenseCycle(refundCard, expense) : null;
+            refundNoteText = 'Khoản này chưa trả sao kê. Hoàn tiền sẽ giảm dư nợ trong kỳ ' +
+              (origCyc ? cycleLabel(origCyc) : 'hiện tại') + '.';
+          }
+        } else {
+          refundNoteText = 'Tiền mặt: hoàn tiền sẽ cộng lại ' + money(expense.amount) + ' vào số dư ngay.';
+        }
+        if (refundNote) refundNote.textContent = refundNoteText;
+      }
     }
     var dateWrap = $('#expDateWrap');
     if (dateWrap) {
@@ -5627,6 +5656,47 @@ import * as api from './api.js';
             e.agreed[e.requester] = true;
           }
           toast('Đã sửa thành chưa mua');
+          afterMutation();
+        } catch (err) { fail(err); }
+      }
+    });
+  }
+
+  function askRefund(id) {
+    var e = findExpense(id);
+    if (!e || e.status !== 'purchased' || Number(e.amount) <= 0 || e.category === 'card_refund' ||
+        e.refundOf || e.refundedAt || e.loanId || e.assetId || e.childId || e.childRequestId ||
+        isAutoCategory(e.category, 'expenses')) return;
+    var effect;
+    if (e.paymentMethod === 'credit') {
+      var card = findCard(e.cardId);
+      if (e.cardPaidAt) {
+        var next = card ? statementCycle(card, todayYmd()) : null;
+        effect = 'Khoản này đã trả sao kê ngày ' + fmtDate(e.cardPaidAt) + '. Hoàn tiền ' + money(e.amount) +
+          ' sẽ trừ vào tiền sao kê đợt sau' + (next ? ' (' + cycleLabel(next) + ')' : '') + '.';
+      } else {
+        var cyc = card ? expenseCycle(card, e) : null;
+        effect = 'Khoản này chưa trả sao kê. Hoàn tiền ' + money(e.amount) +
+          ' sẽ giảm dư nợ trong kỳ ' + (cyc ? cycleLabel(cyc) : 'hiện tại') + ' của thẻ ' + cardLabel(card) + '.';
+      }
+    } else {
+      effect = 'Tiền mặt: hoàn tiền ' + money(e.amount) + ' sẽ được cộng lại vào số dư ngay.';
+    }
+    openConfirm({
+      title: 'Hoàn tiền khoản này?',
+      message: '<b>' + esc(e.title) + '</b> · ' + money(e.amount) + '. ' + esc(effect) +
+        ' Khoản hoàn tiền sẽ được ghi thành giao dịch hoàn tiền riêng và không thể hoàn tiền lần nữa.',
+      confirmLabel: 'Hoàn tiền',
+      busyLabel: 'Đang hoàn tiền…',
+      danger: false,
+      onConfirm: async function () {
+        try {
+          var res = await api.refundExpense(id);
+          var refund = res && res.refund;
+          e.refundedAt = (res && res.refundedAt) || new Date().toISOString();
+          e.refundId = (res && res.refundId) || (refund && refund.id) || '';
+          if (refund && !findExpense(refund.id)) state.data.expenses.push(refund);
+          toast('Đã ghi nhận hoàn tiền ' + money(e.amount) + (e.paymentMethod === 'credit' ? ' vào thẻ' : ' vào số dư'));
           afterMutation();
         } catch (err) { fail(err); }
       }
@@ -7164,6 +7234,7 @@ import * as api from './api.js';
         case 'delete-req': askDeleteExpense(id); break;
         case 'unpurchase': askUnpurchase(id); break;
         case 'unpurchase-current': askUnpurchase(state.editingExpense); break;
+        case 'refund-current': askRefund(state.editingExpense); break;
         case 'delete-income': closeDialog($('#incomeMenu')); askDeleteIncome(id); break;
         case 'save-name':
           var nameInput = $('#accName');

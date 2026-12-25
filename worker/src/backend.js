@@ -49,7 +49,8 @@ var TABS = {
              'cancelledBy', 'cancelledAt', 'cancelReason', 'rejectNote',
              'urgent', 'urgentAt', 'urgentBy', 'urgentAck', 'urgentAckAt', 'urgentAckNote',
              'loanId', 'assetId', 'childId', 'childRequestId',
-             'paymentMethod', 'cardId', 'cardPaidAt', 'cardCycle', 'searchText'],
+             'paymentMethod', 'cardId', 'cardPaidAt', 'cardCycle',
+             'refundOf', 'refundId', 'refundedAt', 'searchText'],
   assets: ['id', 'name', 'type', 'symbol', 'owner', 'unit', 'place', 'note',
            'quantity', 'cost', 'price', 'priceDate', 'status', 'realized', 'priceHistory',
            'createdAt', 'createdBy', 'termMonths', 'startDate', 'interestRate'],
@@ -162,7 +163,8 @@ var WRITE_ACTIONS = {
   saveCreditCard: 1,
   deleteCreditCard: 1,
   addCardCredit: 1,
-  payCreditCardStatement: 1
+  payCreditCardStatement: 1,
+  refundExpense: 1
 };
 
 var CHILD_ACTIONS = {
@@ -251,6 +253,7 @@ function dispatch(action, me, body) {
     case 'deleteCreditCard': return doDeleteCreditCard(me, body);
     case 'addCardCredit': return doAddCardCredit(me, body);
     case 'payCreditCardStatement': return doPayCreditCardStatement(me, body);
+    case 'refundExpense': return doRefundExpense(me, body);
     case 'urgentAck': return doUrgentAck(me, body);
     case 'deleteExpense': return doDeleteExpense(me, body);
     case 'addLoan': return doAddLoan(me, body);
@@ -938,7 +941,10 @@ function buildExpenses(rows) {
       paymentMethod: str(r.paymentMethod) === 'credit' ? 'credit' : 'cash',
       cardId: str(r.cardId),
       cardPaidAt: isoValue(r.cardPaidAt),
-      cardCycle: str(r.cardCycle)
+      cardCycle: str(r.cardCycle),
+      refundOf: str(r.refundOf),
+      refundId: str(r.refundId),
+      refundedAt: isoValue(r.refundedAt)
     };
   });
 }
@@ -1183,9 +1189,10 @@ function doUpdateExpense(me, body) {
   var row = findExpense(body.id);
   if (!row) throw new Error('Yêu cầu không còn tồn tại.');
   if (str(row.loanId)) throw new Error('Khoản này thuộc sổ vay, sửa trong tab Vay nợ.');
-  if (num(row.amount) < 0 || str(row.category) === 'card_refund') {
-    throw new Error('Khoản hoàn tiền thẻ không sửa trực tiếp; xoá và ghi lại nếu cần.');
+  if (num(row.amount) < 0 || str(row.category) === 'card_refund' || str(row.refundOf)) {
+    throw new Error('Khoản hoàn tiền không sửa trực tiếp.');
   }
+  if (str(row.refundedAt)) throw new Error('Khoản này đã được hoàn tiền nên không sửa được nữa.');
   if (isAutoExpenseCategory(row.category)) throw new Error('Khoản này thuộc sổ vay, sửa trong tab Vay nợ.');
   var status = str(row.status);
   if (['pending', 'approved', 'purchased'].indexOf(status) === -1) {
@@ -1433,9 +1440,10 @@ function doUnpurchaseExpense(me, body) {
   var row = findExpense(body.id);
   if (!row) throw new Error('Yêu cầu không còn tồn tại.');
   if (str(row.status) !== 'purchased') throw new Error('Chỉ sửa được khoản đã mua thành chưa mua.');
-  if (num(row.amount) < 0 || str(row.category) === 'card_refund') {
-    throw new Error('Khoản hoàn tiền thẻ không sửa thành chưa mua được.');
+  if (num(row.amount) < 0 || str(row.category) === 'card_refund' || str(row.refundOf)) {
+    throw new Error('Khoản hoàn tiền không sửa thành chưa mua được.');
   }
+  if (str(row.refundedAt)) throw new Error('Khoản này đã được hoàn tiền nên không sửa thành chưa mua được nữa.');
   if (str(row.loanId) || str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
     throw new Error('Khoản này gắn với sổ vay, tài sản hoặc yêu cầu của con nên không sửa trạng thái tại đây.');
   }
@@ -1541,6 +1549,8 @@ function doDeleteExpense(me, body) {
   var row = findExpense(body.id);
   if (!row) throw new Error('Yêu cầu không còn tồn tại.');
   if (str(row.loanId)) throw new Error('Khoản này thuộc sổ vay, xoá trong tab Vay nợ.');
+  if (str(row.refundOf)) throw new Error('Khoản hoàn tiền tự sinh không xoá trực tiếp được.');
+  if (str(row.refundedAt)) throw new Error('Khoản này đã được hoàn tiền nên không xoá được.');
   if (str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
     throw new Error('Khoản này gắn với tài sản hoặc hạn mức của con nên không xoá được. Hãy hoàn tác giao dịch liên quan trong mục Tài sản/Con.');
   }
@@ -1713,6 +1723,93 @@ function doPayCreditCardStatement(me, body) {
     }
   });
   return { ok: true, count: count, amount: amount, cardPaidAt: paidAt, cycle: cycleArg };
+}
+
+function doRefundExpense(me, body) {
+  nfParent(me);
+  var row = findExpense(body.id);
+  if (!row) throw new Error('Khoản chi không còn tồn tại.');
+  if (str(row.status) !== 'purchased') throw new Error('Chỉ hoàn tiền khoản đã mua.');
+  var amount = num(row.amount);
+  if (!(amount > 0) || str(row.category) === 'card_refund' || str(row.refundOf)) {
+    throw new Error('Khoản này không thể hoàn tiền.');
+  }
+  if (str(row.refundedAt) || str(row.refundId)) throw new Error('Khoản này đã được hoàn tiền.');
+  if (str(row.loanId) || str(row.assetId) || str(row.childId) || str(row.childRequestId)) {
+    throw new Error('Khoản này gắn với sổ vay, tài sản hoặc yêu cầu của con nên hoàn tiền tại mục tương ứng.');
+  }
+  if (isAutoExpenseCategory(row.category)) throw new Error('Khoản này thuộc sổ vay, không hoàn tiền tại đây.');
+
+  var refundId = nfUuid('refund');
+  var now = nowIso();
+  var today = dayValue(new Date());
+  var isCredit = str(row.paymentMethod) === 'credit';
+  var cycle = '';
+  var refundRow;
+
+  if (isCredit) {
+    var cardId = str(row.cardId);
+    var card = cardId ? nfFind('creditCards', cardId) : null;
+    if (!card) throw new Error('Thẻ của khoản chi không còn tồn tại.');
+    if (!str(row.cardPaidAt)) {
+      // Chưa trả sao kê: hoàn tiền vào đúng kỳ đang còn nợ của khoản chi để giảm dư nợ hiện tại.
+      cycle = nfExpenseCycle(card, row).key;
+    } else {
+      // Đã trả sao kê: không đụng kỳ cũ, đưa hoàn tiền vào kỳ sao kê kế tiếp.
+      cycle = nfCardCycle(card, today).key;
+    }
+    refundRow = {
+      id: refundId,
+      title: ('Hoàn tiền thẻ: ' + str(row.title)).slice(0, 80),
+      amount: -amount,
+      category: 'card_refund',
+      reason: 'Hoàn tiền khoản chi thẻ',
+      requester: str(row.requester) || me.id,
+      created: now,
+      status: 'purchased',
+      approvedAt: now,
+      purchasedAt: today,
+      agreed: allAgreed(),
+      paymentMethod: 'credit',
+      cardId: cardId,
+      cardPaidAt: '',
+      cardCycle: cycle,
+      refundOf: str(row.id)
+    };
+  } else {
+    var category = EXPENSE_MANUAL_CATEGORIES.indexOf(str(row.category)) !== -1 ? str(row.category) : 'other';
+    refundRow = {
+      id: refundId,
+      title: ('Hoàn tiền: ' + str(row.title)).slice(0, 80),
+      amount: -amount,
+      category: category,
+      reason: ('Hoàn tiền khoản chi: ' + str(row.title)).slice(0, 300),
+      requester: str(row.requester) || me.id,
+      created: now,
+      status: 'purchased',
+      approvedAt: now,
+      purchasedAt: today,
+      agreed: allAgreed(),
+      paymentMethod: 'cash',
+      cardId: '',
+      cardPaidAt: '',
+      cardCycle: '',
+      refundOf: str(row.id)
+    };
+  }
+
+  appendObject('expenses', refundRow);
+  updateById('expenses', row.id, { refundedAt: now, refundId: refundId });
+  return {
+    ok: true,
+    refundId: refundId,
+    refundedAt: now,
+    amount: refundRow.amount,
+    paymentMethod: refundRow.paymentMethod,
+    cardId: refundRow.cardId,
+    cardCycle: cycle,
+    refund: buildExpenses([refundRow])[0]
+  };
 }
 
 /* =========================== LOANS ============================ */

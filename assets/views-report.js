@@ -57,7 +57,7 @@ export function install(ctx) {
         spend: spend.reduce(function (s, e) { return s + e.amount; }, 0),
         debt: debt.reduce(function (s, e) { return s + e.amount; }, 0),
         countIn: realIncome.length,
-        countOut: spend.filter(function (e) { return e.category !== 'card_refund'; }).length,
+        countOut: spend.filter(function (e) { return e.category !== 'card_refund' && Number(e.amount) >= 0; }).length,
         incomeBy: incomeBy,
         spendBy: spendBy,
         flows: flows

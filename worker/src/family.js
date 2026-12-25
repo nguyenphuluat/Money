@@ -287,6 +287,11 @@ export class FamilyDB {
       if (colsNow.indexOf('cardCycle') === -1) {
         this.sql.exec('ALTER TABLE expenses ADD COLUMN "cardCycle" TEXT');
       }
+      for (const refundCol of ['refundOf', 'refundId', 'refundedAt']) {
+        if (colsNow.indexOf(refundCol) === -1) {
+          this.sql.exec('ALTER TABLE expenses ADD COLUMN "' + refundCol + '" TEXT');
+        }
+      }
       if (!this.getProp('SEARCHTEXT_READY')) {
         const nullCount = Number((this.sql.exec('SELECT COUNT(*) AS n FROM expenses WHERE searchText IS NULL').toArray()[0] || {}).n) || 0;
         if (nullCount === 0) this.setProp('SEARCHTEXT_READY', '1');
@@ -1493,7 +1498,7 @@ export class FamilyDB {
       ' FROM expenses WHERE status = \'purchased\' AND ' + NOT_CREDIT_UNPAID, today);
     const totalOut = n0(outRow.s);
     const totalOutToday = n0(outRow.st);
-    const creditGroups = q('SELECT COALESCE(NULLIF(cardId,\'\'),\'\') AS cid, COALESCE(SUM(amount),0) AS s, COUNT(*) AS n FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND (cardPaidAt IS NULL OR cardPaidAt = \'\') GROUP BY cid');
+    const creditGroups = q('SELECT COALESCE(NULLIF(cardId,\'\'),\'\') AS cid, COALESCE(SUM(amount),0) AS s, COALESCE(SUM(CASE WHEN amount > 0 THEN 1 ELSE 0 END),0) AS n FROM expenses WHERE status = \'purchased\' AND paymentMethod = \'credit\' AND (cardPaidAt IS NULL OR cardPaidAt = \'\') GROUP BY cid');
     let creditUnpaidSum = 0, creditUnpaidCount = 0;
     for (const r of creditGroups) { creditUnpaidSum += n0(r.s); creditUnpaidCount += n0(r.n); }
     const statusRows = q(
@@ -1512,7 +1517,8 @@ export class FamilyDB {
       return q('SELECT ' + EXP_CAT + ' AS cat, ' + EXP_GROUP + ' AS g,' +
         ' COALESCE(SUM(e.amount),0) AS total,' +
         ' COALESCE(SUM(CASE WHEN r.status = \'refunded\' THEN e.amount ELSE 0 END),0) AS refAmt,' +
-        ' COUNT(*) AS n, COALESCE(SUM(CASE WHEN r.status = \'refunded\' THEN 1 ELSE 0 END),0) AS refN' +
+        ' COUNT(*) AS n, COALESCE(SUM(CASE WHEN r.status = \'refunded\' THEN 1 ELSE 0 END),0) AS refN,' +
+        ' COALESCE(SUM(CASE WHEN e.amount < 0 THEN 1 ELSE 0 END),0) AS negN' +
         ' FROM expenses e' + HINT_EXP_MC + ' LEFT JOIN childRequests r ON r.id = e.childRequestId' +
         ' WHERE e.status = \'purchased\' AND substr(e.purchasedAt,1,7) = ? GROUP BY cat', m);
     }
@@ -1543,7 +1549,7 @@ export class FamilyDB {
         else if (cat === 'lend' || cat === 'repay') flows[cat] += total;
         if (g === 'spend') {
           spend += net;
-          spendCount += (cat === 'card_refund' ? 0 : n0(r.n) - n0(r.refN));
+          spendCount += (cat === 'card_refund' ? 0 : n0(r.n) - n0(r.refN) - n0(r.negN));
           if (net !== 0) by[cat] = net;
         } else if (g === 'debt') {
           debt += total;

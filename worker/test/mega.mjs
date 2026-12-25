@@ -1675,6 +1675,150 @@ async function wsSection() {
 // ============================================================
 // MAIN
 // ============================================================
+// ============================================================
+// HOÀN TIỀN ĐƠN HÀNG (tiền mặt + thẻ tín dụng)
+// ============================================================
+async function refundSection() {
+  section('HOÀN TIỀN ĐƠN HÀNG');
+  const sum = async function () {
+    const r = await call({ action: 'summary', token: tokenL, month: CM });
+    return r.summary || r;
+  };
+  async function buyExpense(id, title, amount, category, paymentMethod, cardId) {
+    await call({ action: 'addExpense', token: tokenL, id: id, title: title, amount: amount, category: category, reason: 'test hoàn tiền' });
+    await call({ action: 'approve', token: tokenT, id: id });
+    return call({ action: 'purchase', token: tokenL, id: id, paymentMethod: paymentMethod, cardId: cardId || '' });
+  }
+
+  const ghostRefund = await call({ action: 'refundExpense', token: tokenL, id: 'khong-ton-tai' });
+  t('hoàn tiền khoản không tồn tại -> bị chặn', ghostRefund.ok !== true, ghostRefund.error || '');
+  const pendingRefund = await call({ action: 'refundExpense', token: tokenL, id: 'exp-pending' });
+  t('hoàn tiền khoản chưa mua -> bị chặn', pendingRefund.ok !== true, pendingRefund.error || '');
+  const linkedRefund = await call({ action: 'refundExpense', token: tokenL, id: 'exp-lend' });
+  t('hoàn tiền khoản gắn sổ vay -> bị chặn', linkedRefund.ok !== true, linkedRefund.error || '');
+  const childRefund = await call({ action: 'refundExpense', token: tokenC, id: 'exp-food' });
+  t('tài khoản con không được hoàn tiền -> bị chặn', childRefund.ok !== true, childRefund.error || '');
+
+  // ---- Tiền mặt: cộng lại số dư ----
+  const base = await sum();
+  const buyCash = await buyExpense('mx-rf-cash', 'Hoàn tiền mặt thử', 120000, 'shopping', 'cash');
+  t('mua tiền mặt để thử hoàn tiền ok', buyCash.ok === true, buyCash.error || '');
+  const beforeCash = await sum();
+  t('mua tiền mặt đã trừ số dư', beforeCash.balance.totalOut === base.balance.totalOut + 120000 && beforeCash.balance.balance === base.balance.balance - 120000,
+    JSON.stringify({ before: base.balance.balance, now: beforeCash.balance.balance }));
+  const cashRefund = await call({ action: 'refundExpense', token: tokenL, id: 'mx-rf-cash' });
+  t('hoàn tiền tiền mặt ok, tạo khoản hoàn tiền âm gắn khoản gốc',
+    cashRefund.ok === true && cashRefund.amount === -120000 && cashRefund.paymentMethod === 'cash' &&
+    !!cashRefund.refundId && !!cashRefund.refund && cashRefund.refund.refundOf === 'mx-rf-cash' && cashRefund.refund.amount === -120000,
+    JSON.stringify(cashRefund).slice(0, 220));
+  const afterCash = await sum();
+  t('hoàn tiền tiền mặt cộng lại đúng số dư và tổng chi',
+    afterCash.balance.totalOut === beforeCash.balance.totalOut - 120000 &&
+    afterCash.balance.balance === beforeCash.balance.balance + 120000 &&
+    afterCash.balance.balance === base.balance.balance,
+    JSON.stringify({ bal: afterCash.balance.balance, base: base.balance.balance, out: afterCash.balance.totalOut }));
+  t('hoàn tiền tiền mặt giảm chi tiêu đúng nhóm, không tính thêm khoản chi',
+    afterCash.report.spend === base.report.spend &&
+    ((afterCash.report.spendBy && afterCash.report.spendBy.shopping) || 0) === ((base.report.spendBy && base.report.spendBy.shopping) || 0) &&
+    afterCash.report.countOut === beforeCash.report.countOut &&
+    afterCash.balance.monthOutCount === beforeCash.balance.monthOutCount,
+    JSON.stringify({ spend: [base.report.spend, afterCash.report.spend], count: [beforeCash.report.countOut, afterCash.report.countOut] }));
+  const listCash = await call({ action: 'list', token: tokenL });
+  const cashOrig = (listCash.expenses || []).find(function (x) { return x.id === 'mx-rf-cash'; });
+  const cashRefRow = (listCash.expenses || []).find(function (x) { return x.id === cashRefund.refundId; });
+  t('danh sách: khoản gốc đánh dấu đã hoàn tiền, có dòng hoàn tiền riêng',
+    !!cashOrig && !!cashOrig.refundedAt && cashOrig.refundId === cashRefund.refundId &&
+    !!cashRefRow && cashRefRow.refundOf === 'mx-rf-cash' && cashRefRow.amount === -120000 && cashRefRow.category === 'shopping',
+    JSON.stringify({ orig: cashOrig && cashOrig.refundedAt, ref: cashRefRow && cashRefRow.id }));
+  const cashAgain = await call({ action: 'refundExpense', token: tokenL, id: 'mx-rf-cash' });
+  t('chống hoàn tiền trùng khoản tiền mặt', cashAgain.ok !== true, cashAgain.error || '');
+  const editCashOrig = await call({ action: 'updateExpense', token: tokenL, id: 'mx-rf-cash', title: 'Sửa', amount: 1000, category: 'food', reason: 'x' });
+  t('khoản đã hoàn tiền không sửa được', editCashOrig.ok !== true, editCashOrig.error || '');
+  const unpCashOrig = await call({ action: 'unpurchaseExpense', token: tokenL, id: 'mx-rf-cash' });
+  t('khoản đã hoàn tiền không chuyển chưa mua được', unpCashOrig.ok !== true, unpCashOrig.error || '');
+  const delCashOrig = await call({ action: 'deleteExpense', token: tokenL, id: 'mx-rf-cash' });
+  t('khoản đã hoàn tiền không xoá được', delCashOrig.ok !== true, delCashOrig.error || '');
+  const editCashRef = await call({ action: 'updateExpense', token: tokenL, id: cashRefund.refundId, title: 'Sửa', amount: 1000, category: 'food', reason: 'x' });
+  t('khoản hoàn tiền tự sinh không sửa được', editCashRef.ok !== true, editCashRef.error || '');
+  const delCashRef = await call({ action: 'deleteExpense', token: tokenL, id: cashRefund.refundId });
+  t('khoản hoàn tiền tự sinh không xoá được', delCashRef.ok !== true, delCashRef.error || '');
+  const refundRefAgain = await call({ action: 'refundExpense', token: tokenL, id: cashRefund.refundId });
+  t('không hoàn tiền lại khoản hoàn tiền', refundRefAgain.ok !== true, refundRefAgain.error || '');
+
+  // ---- Thẻ tín dụng chưa trả sao kê: giảm nợ trong kỳ hiện tại ----
+  const rfCardRes = await call({ action: 'saveCreditCard', token: tokenL, bank: 'RefundCard', name: 'Hoàn tiền', last4: '3131', statementDay: 21, dueDay: 10 });
+  const rfCardId = rfCardRes && rfCardRes.card && rfCardRes.card.id;
+  t('tạo thẻ thử hoàn tiền', rfCardRes.ok === true && !!rfCardId, rfCardRes.error || '');
+  const cycPad = (n) => String(n).padStart(2, '0');
+  const cycYmd = (d) => d.getUTCFullYear() + '-' + cycPad(d.getUTCMonth() + 1) + '-' + cycPad(d.getUTCDate());
+  const cycDayBefore = (d) => new Date(d.getTime() - 86400000);
+  const cycTodayUtc = Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate());
+  let cycOffset = 0;
+  if (Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), 21) > cycTodayUtc) cycOffset = -1;
+  const cycClose = (off) => new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth() + off, 21));
+  const cycPrevClose = cycClose(cycOffset - 1);
+  const cycClosedClose = cycClose(cycOffset);
+  const cycNextClose = cycClose(cycOffset + 1);
+  const cycPrevKey = cycYmd(cycPrevClose);
+  const cycClosedKey = cycYmd(cycClosedClose);
+  const cycNextKey = cycYmd(cycNextClose);
+  const cycDateA = cycYmd(cycDayBefore(cycPrevClose));
+  const cycDateB = cycYmd(cycDayBefore(cycClosedClose));
+
+  await buyExpense('mx-rf-cr-unpaid', 'Thẻ chưa trả', 250000, 'food', 'credit', rfCardId);
+  await call({ action: 'updateExpense', token: tokenL, id: 'mx-rf-cr-unpaid', title: 'Thẻ chưa trả', amount: 250000, category: 'food', reason: 'test hoàn tiền', purchasedAt: cycDateB, cardCycle: '' });
+  const beforeUnpaid = await sum();
+  const cycUnpaidBefore = (beforeUnpaid.cardCycles[rfCardId] || []).filter(function (c) { return c.key === cycClosedKey; })[0];
+  t('khoản thẻ chưa trả nằm đúng kỳ đã chốt',
+    !!cycUnpaidBefore && cycUnpaidBefore.unpaid === 250000 && beforeUnpaid.cardsBilled[rfCardId] === 250000 && beforeUnpaid.cards[rfCardId] === 250000,
+    JSON.stringify(cycUnpaidBefore || {}).slice(0, 180));
+  const balBeforeUnpaid = beforeUnpaid.balance.balance;
+  const unpaidRef = await call({ action: 'refundExpense', token: tokenL, id: 'mx-rf-cr-unpaid' });
+  t('hoàn tiền khoản thẻ chưa trả ok, gắn đúng kỳ đang nợ',
+    unpaidRef.ok === true && unpaidRef.paymentMethod === 'credit' && unpaidRef.amount === -250000 &&
+    unpaidRef.cardCycle === cycClosedKey && !!unpaidRef.refund && unpaidRef.refund.category === 'card_refund' &&
+    unpaidRef.refund.cardId === rfCardId && unpaidRef.refund.refundOf === 'mx-rf-cr-unpaid',
+    JSON.stringify(unpaidRef).slice(0, 220));
+  const afterUnpaid = await sum();
+  const cycUnpaidAfter = (afterUnpaid.cardCycles[rfCardId] || []).filter(function (c) { return c.key === cycClosedKey; })[0];
+  t('hoàn tiền thẻ chưa trả giảm dư nợ kỳ hiện tại, chưa cộng số dư',
+    !!cycUnpaidAfter && cycUnpaidAfter.unpaid === 0 && afterUnpaid.cardsBilled[rfCardId] === 0 &&
+    afterUnpaid.cards[rfCardId] === 0 && afterUnpaid.balance.balance === balBeforeUnpaid,
+    JSON.stringify({ cyc: cycUnpaidAfter, cards: afterUnpaid.cards, billed: afterUnpaid.cardsBilled, bal: afterUnpaid.balance.balance }));
+  const unpaidAgain = await call({ action: 'refundExpense', token: tokenL, id: 'mx-rf-cr-unpaid' });
+  t('chống hoàn tiền trùng khoản thẻ chưa trả', unpaidAgain.ok !== true, unpaidAgain.error || '');
+  const payNet = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: rfCardId, cycle: cycClosedKey, date: TODAY_BKK });
+  t('trả sao kê kỳ có hoàn tiền: cấn trừ còn 0',
+    payNet.ok === true && payNet.count === 2 && payNet.amount === 0,
+    JSON.stringify(payNet).slice(0, 180));
+
+  // ---- Thẻ tín dụng đã trả sao kê: trừ vào sao kê đợt sau ----
+  await buyExpense('mx-rf-cr-paid', 'Thẻ đã trả', 180000, 'transport', 'credit', rfCardId);
+  await call({ action: 'updateExpense', token: tokenL, id: 'mx-rf-cr-paid', title: 'Thẻ đã trả', amount: 180000, category: 'transport', reason: 'test hoàn tiền', purchasedAt: cycDateA, cardCycle: '' });
+  const payPrev = await call({ action: 'payCreditCardStatement', token: tokenL, cardId: rfCardId, cycle: cycPrevKey, date: TODAY_BKK });
+  t('trả sao kê khoản thẻ để thử hoàn tiền', payPrev.ok === true && payPrev.count === 1 && payPrev.amount === 180000, JSON.stringify(payPrev).slice(0, 160));
+  const beforePaid = await sum();
+  const balBeforePaid = beforePaid.balance.balance;
+  const paidRef = await call({ action: 'refundExpense', token: tokenL, id: 'mx-rf-cr-paid' });
+  t('hoàn tiền khoản thẻ đã trả ok, đưa vào kỳ sao kê kế tiếp',
+    paidRef.ok === true && paidRef.paymentMethod === 'credit' && paidRef.amount === -180000 &&
+    paidRef.cardCycle === cycNextKey && !!paidRef.refund && !paidRef.refund.cardPaidAt &&
+    paidRef.refund.refundOf === 'mx-rf-cr-paid',
+    JSON.stringify(paidRef).slice(0, 220));
+  const afterPaid = await sum();
+  const cycNextAfter = (afterPaid.cardCycles[rfCardId] || []).filter(function (c) { return c.key === cycNextKey; })[0];
+  const cycPrevAfter = (afterPaid.cardCycles[rfCardId] || []).filter(function (c) { return c.key === cycPrevKey; })[0];
+  t('hoàn tiền khoản đã trả vào kỳ sau (chờ lên sao kê), kỳ đã trả và số dư không đổi',
+    !!cycNextAfter && cycNextAfter.pending === -180000 && afterPaid.cardsPending[rfCardId] === -180000 &&
+    afterPaid.cardsPaid[rfCardId] === 180000 && afterPaid.balance.balance === balBeforePaid &&
+    !!cycPrevAfter && cycPrevAfter.paid === 180000,
+    JSON.stringify({ next: cycNextAfter, prev: cycPrevAfter, paid: afterPaid.cardsPaid, pending: afterPaid.cardsPending, bal: afterPaid.balance.balance }));
+  const paidAgain = await call({ action: 'refundExpense', token: tokenL, id: 'mx-rf-cr-paid' });
+  t('chống hoàn tiền trùng khoản thẻ đã trả', paidAgain.ok !== true, paidAgain.error || '');
+  const delPaidOrig = await call({ action: 'deleteExpense', token: tokenL, id: 'mx-rf-cr-paid' });
+  t('khoản thẻ đã hoàn tiền không xoá được', delPaidOrig.ok !== true, delPaidOrig.error || '');
+}
+
 async function main() {
   const t0 = Date.now();
   let alive = false;
@@ -1707,6 +1851,7 @@ async function main() {
   await dateSection();
   await adminSection();
   await wsSection();
+  await refundSection();
 
   await importSeed(); // để lại server ở trạng thái dữ liệu hạt sạch
 
