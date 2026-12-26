@@ -62,6 +62,8 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS push_subs (id TEXT PRIMARY KEY, member_id TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, label TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS idx_push_subs_member ON push_subs (member_id)',
   'CREATE TABLE IF NOT EXISTS push_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)',
+  // Đánh dấu đã gửi nhắc hạn để alarm hằng ngày không gửi trùng (bảng nội bộ, không export).
+  'CREATE TABLE IF NOT EXISTS push_marks (k TEXT PRIMARY KEY, created INTEGER NOT NULL)',
   // Revs của từng tab là dữ liệu có thể truy vấn -> bảng SQL, không lưu JSON.
   'CREATE TABLE IF NOT EXISTS tab_revs (tab TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 0)'
 ];
@@ -124,6 +126,45 @@ function bangkokDay(date) {
   const d = new Date(date.getTime() + 7 * 3600 * 1000);
   const p = function (n) { return String(n).padStart(2, '0'); };
   return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
+}
+
+// Ngày YYYY-MM-DD cộng/trừ số ngày (dương: tiến, âm: lùi).
+function shiftYmd(ymd, days) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  if (!m) return '';
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + Number(days || 0)));
+  const p = function (n) { return String(n).padStart(2, '0'); };
+  return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
+}
+
+function daysBetweenYmd(fromYmd, toYmd) {
+  const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fromYmd || ''));
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(toYmd || ''));
+  if (!a || !b) return null;
+  const from = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
+  const to = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
+  return Math.round((to - from) / 86400000);
+}
+
+function formatPushMoney(value) {
+  const n = Math.round(Number(value) || 0);
+  const s = String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (n < 0 ? '-' : '') + s + 'đ';
+}
+
+function formatPushDay(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  return m ? m[3] + '/' + m[2] + '/' + m[1] : String(ymd || '');
+}
+
+// Tháng trước của một ngày YYYY-MM-DD, dạng YYYY-MM.
+function previousMonthKey(ymd) {
+  const m = /^(\d{4})-(\d{2})-/.exec(String(ymd || ''));
+  if (!m) return '';
+  let y = Number(m[1]);
+  let mo = Number(m[2]) - 1;
+  if (mo < 1) { mo = 12; y -= 1; }
+  return y + '-' + String(mo).padStart(2, '0');
 }
 
 const utilities = {
@@ -1169,6 +1210,171 @@ export class FamilyDB {
     }
   }
 
+  // Nhắc hạn tự động chạy từ alarm (00:05 giờ Bangkok mỗi ngày):
+  //  - khoản vay sắp đến hạn (trước 3 ngày / ngày mai / hôm nay / quá hạn lần đầu)
+  //  - thẻ tín dụng: ngày chốt sao kê, ngày mai đến hạn, hôm nay đến hạn
+  //  - tổng kết tháng trước vào ngày 1 mỗi tháng
+  // Ghi push_outbox + push_marks trong cùng transaction với alarm để không gửi trùng.
+  // Trả về số thông báo đã xếp hàng (dùng cho test/admin).
+  pushDailyReminders(dayInput) {
+    if (!pushConfigured(this.env)) return 0;
+    const targets = this.sql.exec('SELECT DISTINCT member_id FROM push_subs').toArray()
+      .map(function (r) { return String(r.member_id || ''); })
+      .filter(Boolean);
+    if (!targets.length) return 0;
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(String(dayInput || ''))
+      ? String(dayInput)
+      : bangkokDay(new Date());
+    const now = Date.now();
+    // Dọn dấu cũ (> 300 ngày) để bảng nhỏ.
+    this.sql.exec('DELETE FROM push_marks WHERE created < ?', now - 300 * 86400000);
+    const mark = (key) => {
+      const hit = this.sql.exec('SELECT k FROM push_marks WHERE k = ?', key).toArray()[0];
+      if (hit) return false;
+      this.sql.exec('INSERT INTO push_marks (k, created) VALUES (?, ?)', key, now);
+      return true;
+    };
+    let queued = 0;
+    const send = (title, body, tag, url) => {
+      this.queuePush({ to: targets, title: title, body: body, tag: tag, url: url });
+      queued += 1;
+    };
+
+    // 1) Khoản vay đến hạn / quá hạn (số còn lại = gốc + lãi vốn hoá - đã trả).
+    const loans = this.sql.exec(
+      "SELECT l.id, l.type, l.person, l.dueDate, COALESCE(l.amount, 0) AS amount," +
+      " COALESCE((SELECT SUM(i.amount) FROM loanInterests i WHERE i.loanId = l.id AND i.mode = 'capitalize'), 0) AS capInt," +
+      " COALESCE((SELECT SUM(p.amount) FROM loanPayments p WHERE p.loanId = l.id), 0) AS paid" +
+      " FROM loans l WHERE l.dueDate IS NOT NULL AND l.dueDate <> ''"
+    ).toArray();
+    for (const l of loans) {
+      const rem = (Number(l.amount) || 0) + (Number(l.capInt) || 0) - (Number(l.paid) || 0);
+      if (!(rem > 0.5)) continue;
+      const due = String(l.dueDate || '').slice(0, 10);
+      const diff = daysBetweenYmd(today, due);
+      if (diff === null) continue;
+      let stage = '';
+      let title = '';
+      if (diff === 3) { stage = 't3'; title = 'Khoản vay sắp đến hạn'; }
+      else if (diff === 1) { stage = 't1'; title = 'Khoản vay đến hạn ngày mai'; }
+      else if (diff === 0) { stage = 'due'; title = 'Hôm nay đến hạn khoản vay'; }
+      else if (diff < 0) { stage = 'overdue'; title = 'Khoản vay quá hạn'; }
+      else continue;
+      const markKey = 'loan|' + String(l.id) + '|' + due + '|' + stage;
+      if (!mark(markKey)) continue;
+      const kind = String(l.type) === 'borrow' ? 'Đi vay' : 'Cho vay';
+      const who = String(l.person || '').trim();
+      let tail = 'hạn ' + formatPushDay(due);
+      if (diff === 3) tail += ' (còn 3 ngày)';
+      else if (diff === 1) tail += ' (ngày mai)';
+      else if (diff === 0) tail += ' (hôm nay)';
+      else tail += ' (quá ' + Math.abs(diff) + ' ngày)';
+      send(title, kind + (who ? ' ' + who : '') + ': còn ' + formatPushMoney(rem) + ' · ' + tail,
+        'loan-' + String(l.id) + '-' + due + '-' + stage, '#loans');
+    }
+
+    // 2) Thẻ tín dụng: số chưa trả đã lên sao kê + phát sinh kỳ chốt hôm nay.
+    const allCards = this.sql.exec(
+      'SELECT id, bank, name, last4, statementDay, dueDay, active FROM creditCards'
+    ).toArray();
+    const cards = allCards.filter(function (c) {
+      const s = String(c.active == null ? '' : c.active).trim().toLowerCase();
+      return !(s === '0' || s === '0.0' || s === 'false' || s === 'no');
+    });
+    if (cards.length) {
+      const cardMap = {};
+      for (const c of cards) {
+        const sd = Math.min(28, Math.max(1, Math.floor(Number(c.statementDay) || 0) || 1));
+        const dd = Math.min(28, Math.max(0, Math.floor(Number(c.dueDay) || 0) || 0));
+        cardMap[String(c.id)] = {
+          id: String(c.id),
+          statementDay: sd,
+          dueDay: dd,
+          label: [String(c.bank || '').trim(),
+            String(c.last4 || '').trim() ? '•••• ' + String(c.last4).trim() : String(c.name || '').trim()]
+            .filter(Boolean).join(' ') || 'Thẻ tín dụng',
+          billed: 0,
+          closedNow: 0
+        };
+      }
+      const expRows = this.sql.exec(
+        "SELECT cardId, amount, purchasedAt, created, cardPaidAt, cardCycle FROM expenses" +
+        " WHERE status = 'purchased' AND paymentMethod = 'credit' AND cardId IS NOT NULL AND cardId <> ''"
+      ).toArray();
+      for (const r of expRows) {
+        const c = cardMap[String(r.cardId)];
+        if (!c || r.cardPaidAt) continue;
+        const cyc = this.backend.expenseCycle
+          ? this.backend.expenseCycle({ id: c.id, statementDay: c.statementDay }, r)
+          : { key: String(r.purchasedAt || r.created || '').slice(0, 10) };
+        if (!cyc || !cyc.key || cyc.key > today) continue;
+        const amt = Number(r.amount) || 0;
+        c.billed += amt;
+        if (cyc.key === today) c.closedNow += amt;
+      }
+      const todayDay = Number(today.slice(8, 10));
+      const tomorrow = shiftYmd(today, 1);
+      const tomorrowDay = Number(tomorrow.slice(8, 10));
+      for (const c of cards) {
+        const info = cardMap[String(c.id)];
+        if (!info) continue;
+        if (todayDay === info.statementDay && (info.closedNow > 0.5 || info.billed > 0.5)) {
+          const key = 'cardclose|' + info.id + '|' + today;
+          if (mark(key)) {
+            let body = info.label + ':';
+            if (info.closedNow > 0.5) body += ' phát sinh kỳ này ' + formatPushMoney(info.closedNow);
+            if (info.billed > 0.5) body += (info.closedNow > 0.5 ? ' · ' : ' ') + 'tổng chưa trả ' + formatPushMoney(info.billed);
+            send('Sao kê thẻ đã chốt', body, 'card-close-' + info.id + '-' + today, '#cards');
+          }
+        }
+        if (info.dueDay > 0 && info.billed > 0.5) {
+          if (todayDay === info.dueDay) {
+            const key = 'carddue|' + info.id + '|' + today.slice(0, 7) + '|due';
+            if (mark(key)) {
+              send('Hôm nay đến hạn trả thẻ',
+                info.label + ': còn ' + formatPushMoney(info.billed) + ' · hạn ' + formatPushDay(today),
+                'card-due-' + info.id + '-' + today.slice(0, 7), '#cards');
+            }
+          } else if (tomorrowDay === info.dueDay) {
+            const dueYmd = tomorrow;
+            const key = 'carddue|' + info.id + '|' + dueYmd.slice(0, 7) + '|t1';
+            if (mark(key)) {
+              send('Ngày mai đến hạn trả thẻ',
+                info.label + ': còn ' + formatPushMoney(info.billed) + ' · hạn ' + formatPushDay(dueYmd),
+                'card-due-soon-' + info.id + '-' + dueYmd.slice(0, 7), '#cards');
+            }
+          }
+        }
+      }
+    }
+
+    // 3) Tổng kết tháng trước vào ngày 1 hằng tháng.
+    if (today.slice(8, 10) === '01') {
+      const prevMonth = previousMonthKey(today);
+      const markKey = 'month|' + prevMonth;
+      if (prevMonth) {
+        let rep = null;
+        try {
+          const sum = this.computeSummary(prevMonth, targets[0]);
+          rep = sum && sum.report;
+        } catch (err) {
+          rep = null;
+          console.log('[push-reminders] summary: ' + String(err && err.message || err));
+        }
+        if (rep && mark(markKey)) {
+          const realIn = Number(rep.realIn) || 0;
+          const spend = Number(rep.spend) || 0;
+          const parts = prevMonth.split('-');
+          send('Tổng kết tháng ' + parts[1] + '/' + parts[0],
+            'Thu ' + formatPushMoney(realIn) + ' · Chi ' + formatPushMoney(spend) +
+              ' · Chênh lệch ' + formatPushMoney(realIn - spend),
+            'month-summary-' + prevMonth, '#report');
+        }
+      }
+    }
+    return queued;
+  }
+
   /* ------------------------------ realtime ---------------------------- */
 
   broadcast(version) {
@@ -1941,7 +2147,16 @@ export class FamilyDB {
       if (!this.authorizedAdmin(request)) return jsonResponse({ ok: false, error: 'forbidden' }, 403);
       if (url.searchParams.get('clear') === '1') {
         this.sql.exec('DELETE FROM push_outbox');
+        this.sql.exec('DELETE FROM push_marks');
         return jsonResponse({ ok: true, cleared: true });
+      }
+      if (url.searchParams.get('reminders') === '1') {
+        const day = String(url.searchParams.get('day') || '');
+        let queued = 0;
+        this.ctx.storage.transactionSync(() => {
+          queued = this.pushDailyReminders(day);
+        });
+        return jsonResponse({ ok: true, queued: queued });
       }
       const subscriptions = this.sql.exec('SELECT id, member_id, label, created_at, updated_at, endpoint FROM push_subs ORDER BY updated_at DESC').toArray()
         .map(function (r) { return { id: String(r.id), memberId: String(r.member_id), label: String(r.label || ''), createdAt: Number(r.created_at) || 0, updatedAt: Number(r.updated_at) || 0, endpoint: String(r.endpoint) }; });
@@ -2194,11 +2409,15 @@ export class FamilyDB {
     let version = null;
     this._dirtyTabs = new Set();
     this._sideEffects = [];
+    this._pushQueued = false;
     try {
       if (this.backend.nfResetCache) this.backend.nfResetCache();
       if (this.backend.clearSections) this.backend.clearSections();
       this.ctx.storage.transactionSync(() => {
         this.backend.nfEnsurePeriodic();
+        try { this.pushDailyReminders(bangkokDay(new Date())); } catch (err) {
+          console.log('[push-reminders] ' + String(err && err.message || err));
+        }
         if (this.bumpRevsForDirty()) {
           version = this.backend.bumpVersion();
         }

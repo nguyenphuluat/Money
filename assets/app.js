@@ -5420,7 +5420,7 @@ import * as api from './api.js';
         '<button class="btn btn--secondary btn--block" type="button" data-act="push-test" style="margin-top:10px">' + icon('bell', 17) + 'Gửi thông báo thử</button>' +
         '<button class="btn btn--ghost btn--block" type="button" data-act="push-off" style="margin-top:8px">' + icon('bellOff', 17) + 'Tắt thông báo trên thiết bị này</button>';
     }
-    return '<p class="card-sub">Bật để nhận thông báo yêu cầu chi mới, duyệt/từ chối, chi gấp, hoàn tiền… kể cả khi đã đóng app.</p>' +
+    return '<p class="card-sub">Bật để nhận thông báo yêu cầu chi mới, duyệt/từ chối, chi gấp, hoàn tiền, nhắc hạn khoản vay/sao kê thẻ và tổng kết tháng… kể cả khi đã đóng app.</p>' +
       '<button class="btn btn--primary btn--block" type="button" data-act="push-on" style="margin-top:10px">' + icon('bell', 17) + 'Bật thông báo trên thiết bị này</button>' +
       (ios ? '<p class="card-sub" style="margin-top:8px">Bạn đang mở từ biểu tượng Màn hình chính nên iPhone hỗ trợ Web Push (iOS 16.4 trở lên).</p>' : '');
   }

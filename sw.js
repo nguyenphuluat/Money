@@ -1,9 +1,9 @@
 /* Sổ Chi Tiêu Gia Đình — service worker cho PWA */
-var CACHE = 'sochitieu-v20261226121218';
+var CACHE = 'sochitieu-v20261226125330';
 var SHELL = [
   './index.html',
-  './assets/app.min.css?v=20261226121218',
-  './assets/app.min.js?v=20261226121218',
+  './assets/app.min.css?v=20261226125330',
+  './assets/app.min.js?v=20261226125330',
   './assets/favicon.svg',
   './manifest.json'
 ];

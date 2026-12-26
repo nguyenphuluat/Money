@@ -1773,6 +1773,72 @@ async function pushSection() {
   const pRef = await pendingPush('Đã hoàn tiền khoản chi');
   t('hoàn tiền báo thành viên còn lại', rf.ok === true && pRef.length === 1 && (pRef[0].payload.to || []).indexOf('thuong') !== -1 && pRef[0].payload.tag === 'expense-push-exp-5-refund', JSON.stringify(pRef).slice(0, 200));
 
+  // Nhắc hạn tự động (alarm hằng ngày) — kích hoạt qua route admin để test.
+  const runReminders = async function (day) {
+    const r = await rawAdminGet('/__push?reminders=1&day=' + encodeURIComponent(day), KEY);
+    return r.json || {};
+  };
+  const byTag = function (list, tag) {
+    return list.filter(function (x) { return x.payload && x.payload.tag === tag; });
+  };
+
+  // Ngày 1 hằng tháng: khoản vay sắp/quá hạn + tổng kết tháng trước.
+  await adminPush('?clear=1');
+  await call({ action: 'addLoan', token: tokenL, id: 'push-loan-t3', type: 'lend', person: 'An', amount: 1000000, date: '2030-02-01', dueDate: '2030-03-04' });
+  await call({ action: 'addLoan', token: tokenL, id: 'push-loan-t1', type: 'borrow', person: 'Bình', amount: 500000, date: '2030-02-01', dueDate: '2030-03-02' });
+  await call({ action: 'addLoan', token: tokenL, id: 'push-loan-due', type: 'lend', person: 'Chi', amount: 700000, date: '2030-02-01', dueDate: '2030-03-01' });
+  await call({ action: 'addLoan', token: tokenL, id: 'push-loan-over', type: 'lend', person: 'Dũng', amount: 300000, date: '2030-01-01', dueDate: '2030-02-27' });
+  await call({ action: 'addLoan', token: tokenL, id: 'push-loan-paid', type: 'lend', person: 'Em', amount: 200000, date: '2030-02-01', dueDate: '2030-03-01' });
+  await call({ action: 'addLoanPayment', token: tokenL, loanId: 'push-loan-paid', amount: 200000, date: '2030-02-10' });
+  const rem1 = await runReminders('2030-03-01');
+  const out1 = await pendingPush('');
+  const loanT3 = byTag(out1, 'loan-push-loan-t3-2030-03-04-t3');
+  const loanT1 = byTag(out1, 'loan-push-loan-t1-2030-03-02-t1');
+  const loanDue = byTag(out1, 'loan-push-loan-due-2030-03-01-due');
+  const loanOver = byTag(out1, 'loan-push-loan-over-2030-02-27-overdue');
+  const monthSum = byTag(out1, 'month-summary-2030-02');
+  t('nhắc khoản vay còn 3 ngày', rem1.ok === true && loanT3.length === 1 && loanT3[0].payload.title === 'Khoản vay sắp đến hạn' && loanT3[0].payload.body.indexOf('Cho vay An') !== -1 && loanT3[0].payload.body.indexOf('1.000.000đ') !== -1 && loanT3[0].payload.body.indexOf('còn 3 ngày') !== -1, JSON.stringify(loanT3).slice(0, 220));
+  t('nhắc khoản vay ngày mai', loanT1.length === 1 && loanT1[0].payload.title === 'Khoản vay đến hạn ngày mai' && loanT1[0].payload.body.indexOf('Đi vay Bình') !== -1 && loanT1[0].payload.body.indexOf('ngày mai') !== -1, JSON.stringify(loanT1).slice(0, 220));
+  t('nhắc khoản vay đúng hôm nay', loanDue.length === 1 && loanDue[0].payload.title === 'Hôm nay đến hạn khoản vay' && loanDue[0].payload.body.indexOf('hôm nay') !== -1, JSON.stringify(loanDue).slice(0, 220));
+  t('nhắc khoản vay quá hạn', loanOver.length === 1 && loanOver[0].payload.title === 'Khoản vay quá hạn' && loanOver[0].payload.body.indexOf('quá 2 ngày') !== -1, JSON.stringify(loanOver).slice(0, 220));
+  t('khoản vay đã tất toán không nhắc', out1.every(function (x) { return String(x.payload.tag).indexOf('push-loan-paid') === -1; }));
+  t('tổng kết tháng trước vào ngày 1', monthSum.length === 1 && monthSum[0].payload.title === 'Tổng kết tháng 02/2030' && monthSum[0].payload.body.indexOf('Thu ') === 0 && monthSum[0].payload.body.indexOf('Chênh lệch') !== -1 && monthSum[0].payload.url === '#report', JSON.stringify(monthSum).slice(0, 220));
+  t('nhắc hạn gửi cho cả 2 thiết bị đã đăng ký', out1.length >= 5 && out1.every(function (x) { return (x.payload.to || []).indexOf('luat') !== -1 && (x.payload.to || []).indexOf('thuong') !== -1; }), JSON.stringify(out1.map(function (x) { return x.payload.to; })).slice(0, 160));
+  const rem1b = await runReminders('2030-03-01');
+  const out1b = await pendingPush('');
+  t('chạy lại cùng ngày không gửi trùng nhắc hạn', rem1b.ok === true && rem1b.queued === 0 && out1b.length === out1.length, JSON.stringify(rem1b));
+
+  // Thẻ tín dụng: chốt sao kê ngày 15, đến hạn ngày 16.
+  await adminPush('?clear=1');
+  const remCardRes = await call({ action: 'saveCreditCard', token: tokenL, bank: 'PushBank', name: 'Visa Push', last4: '5555', statementDay: 15, dueDay: 16 });
+  const remCardId = remCardRes && remCardRes.card && remCardRes.card.id;
+  await call({ action: 'addExpense', token: tokenL, id: 'push-card-exp', title: 'Mua Push Card', amount: 250000, category: 'shopping', reason: 'test nhắc thẻ' });
+  await call({ action: 'approve', token: tokenT, id: 'push-card-exp' });
+  await call({ action: 'purchase', token: tokenL, id: 'push-card-exp', paymentMethod: 'credit', cardId: remCardId });
+  const expCycleSet = await call({ action: 'updateExpense', token: tokenL, id: 'push-card-exp', title: 'Mua Push Card', amount: 250000, category: 'shopping', reason: 'test nhắc thẻ', cardCycle: '2030-03-15' });
+  t('gắn kỳ sao kê cho khoản thẻ test', !!remCardId && expCycleSet.ok === true, JSON.stringify(expCycleSet).slice(0, 120));
+  const remC1 = await runReminders('2030-03-15');
+  const outC1 = await pendingPush('');
+  const closeTag = 'card-close-' + remCardId + '-2030-03-15';
+  const soonTag = 'card-due-soon-' + remCardId + '-2030-03';
+  const closeP = byTag(outC1, closeTag);
+  const soonP = byTag(outC1, soonTag);
+  t('nhắc chốt sao kê thẻ', remC1.ok === true && closeP.length === 1 && closeP[0].payload.title === 'Sao kê thẻ đã chốt' && closeP[0].payload.body.indexOf('PushBank') !== -1 && closeP[0].payload.body.indexOf('5555') !== -1 && closeP[0].payload.body.indexOf('250.000đ') !== -1, JSON.stringify(closeP).slice(0, 240));
+  t('nhắc ngày mai đến hạn thẻ', soonP.length === 1 && soonP[0].payload.title === 'Ngày mai đến hạn trả thẻ' && soonP[0].payload.body.indexOf('hạn 16/03/2030') !== -1 && soonP[0].payload.body.indexOf('250.000đ') !== -1, JSON.stringify(soonP).slice(0, 240));
+  const remC1b = await runReminders('2030-03-15');
+  const outC1b = await pendingPush('');
+  t('không gửi trùng nhắc thẻ cùng ngày', remC1b.queued === 0 && outC1b.length === outC1.length, JSON.stringify(remC1b));
+  const remC2 = await runReminders('2030-03-16');
+  const outC2 = await pendingPush('');
+  const dueTag = 'card-due-' + remCardId + '-2030-03';
+  const dueP = byTag(outC2, dueTag);
+  t('nhắc đúng hôm nay đến hạn thẻ', remC2.ok === true && dueP.length === 1 && dueP[0].payload.title === 'Hôm nay đến hạn trả thẻ' && dueP[0].payload.body.indexOf('hạn 16/03/2030') !== -1, JSON.stringify(dueP).slice(0, 240));
+  const payC = await call({ action: 'payCreditCardStatement', token: tokenT, cardId: remCardId, date: '2030-03-16' });
+  const remC3 = await runReminders('2030-04-15');
+  const outC3 = await pendingPush('');
+  t('đã trả sao kê thì không nhắc nữa', payC.ok === true && payC.count === 1 && byTag(outC3, 'card-close-' + remCardId + '-2030-04-15').length === 0 && byTag(outC3, 'card-due-soon-' + remCardId + '-2030-04').length === 0, JSON.stringify(payC).slice(0, 140) + ' ' + JSON.stringify(remC3));
+  await adminPush('?clear=1');
+
   // Gửi thử + huỷ đăng ký.
   await adminPush('?clear=1');
   const testRes = await call({ action: 'pushTest', token: tokenL });
