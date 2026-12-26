@@ -1839,6 +1839,30 @@ async function pushSection() {
   t('đã trả sao kê thì không nhắc nữa', payC.ok === true && payC.count === 1 && byTag(outC3, 'card-close-' + remCardId + '-2030-04-15').length === 0 && byTag(outC3, 'card-due-soon-' + remCardId + '-2030-04').length === 0, JSON.stringify(payC).slice(0, 140) + ' ' + JSON.stringify(remC3));
   await adminPush('?clear=1');
 
+  // Múi giờ +7: 17:30Z = 00:30 hôm sau giờ VN -> ngày mua/kỳ sao kê tính theo +7.
+  await call({ action: 'addExpense', token: tokenL, id: 'push-tz-exp', title: 'Mua TZ', amount: 123000, category: 'shopping', reason: 'test +7' });
+  await call({ action: 'approve', token: tokenT, id: 'push-tz-exp' });
+  await call({ action: 'purchase', token: tokenL, id: 'push-tz-exp', paymentMethod: 'credit', cardId: remCardId });
+  const tzSet = await call({ action: 'updateExpense', token: tokenL, id: 'push-tz-exp', title: 'Mua TZ', amount: 123000, category: 'shopping', reason: 'test +7', purchasedAt: '2030-04-14T17:30:00.000Z', cardCycle: '' });
+  const tzList = await call({ action: 'list', token: tokenL });
+  const tzRow = (tzList.expenses || []).find(function (x) { return x.id === 'push-tz-exp'; });
+  t('mốc ISO 17:30Z = 00:30 giờ +7 -> ngày 15/04', tzSet.ok === true && !!tzRow && tzRow.purchasedAt === '2030-04-15', JSON.stringify(tzRow && tzRow.purchasedAt) + ' ' + JSON.stringify(tzSet).slice(0, 140));
+  const remTz = await runReminders('2030-04-15');
+  const outTz = await pendingPush('');
+  t('khoản mua 00:30 giờ +7 ngày chốt 15 thuộc kỳ sau, không báo chốt ngày 15', remTz.ok === true && byTag(outTz, 'card-close-' + remCardId + '-2030-04-15').length === 0, JSON.stringify(remTz) + ' ' + JSON.stringify(byTag(outTz, 'card-close-' + remCardId + '-2030-04-15')).slice(0, 200));
+  await adminPush('?clear=1');
+
+  // Alarm mặc định (không truyền day) lấy ngày hôm nay theo +7.
+  const bkkOf = function (ms) { const d = new Date(ms + 7 * 3600 * 1000); const p = function (n) { return String(n).padStart(2, '0'); }; return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()); };
+  const tzToday = bkkOf(Date.now());
+  await call({ action: 'addLoan', token: tokenL, id: 'push-loan-tz', type: 'lend', person: 'TZ', amount: 100000, date: tzToday, dueDate: tzToday });
+  const remDefRes = await rawAdminGet('/__push?reminders=1', KEY);
+  const outDef = await pendingPush('');
+  const tzLoan = byTag(outDef, 'loan-push-loan-tz-' + tzToday + '-due');
+  const sameBkkDay = bkkOf(Date.now()) === tzToday;
+  t('nhắc mặc định lấy ngày hôm nay theo +7', remDefRes.json && remDefRes.json.ok === true && (!sameBkkDay || tzLoan.length === 1), JSON.stringify(remDefRes.json) + ' ' + JSON.stringify(tzLoan).slice(0, 180));
+  await adminPush('?clear=1');
+
   // Gửi thử + huỷ đăng ký.
   await adminPush('?clear=1');
   const testRes = await call({ action: 'pushTest', token: tokenL });

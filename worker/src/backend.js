@@ -723,8 +723,8 @@ function dayValue(v) {
   var s = String(v).trim();
   if (!s) return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  var iso = s.match(/^(\d{4})-(\d{2})-(\d{2})T/);
-  if (iso) return iso[1] + '-' + iso[2] + '-' + iso[3];
+  // Mốc ISO có giờ phải quy sang ngày theo +7 (Asia/Bangkok), không lấy
+  // nguyên phần ngày UTC (00:00–06:59 giờ +7 sẽ bị lùi sang hôm trước).
   var d = new Date(s);
   if (!isNaN(d.getTime())) return Utilities.formatDate(d, tz, 'yyyy-MM-dd');
   return s.slice(0, 10);

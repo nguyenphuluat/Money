@@ -603,14 +603,26 @@ import * as api from './api.js';
     return Math.min(28, n);
   }
 
+  // Mọi mốc ngày tính theo múi giờ +7 (Asia/Bangkok), kể cả khi máy ở múi khác.
+  function bkkPartsOf(date) {
+    var d = new Date(date.getTime() + 7 * 3600 * 1000);
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+  }
+
   function dayPartsOf(value) {
     if (!value) return null;
-    var s = value instanceof Date ? '' : String(value);
-    var iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-    if (iso) return { y: Number(iso[1]), m: Number(iso[2]), d: Number(iso[3]) };
+    if (typeof value === 'string') {
+      var s = value.trim();
+      if (!s) return null;
+      var onlyDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+      if (onlyDate) return { y: Number(onlyDate[1]), m: Number(onlyDate[2]), d: Number(onlyDate[3]) };
+      var dtStr = toDate(s);
+      if (!dtStr || isNaN(dtStr.getTime())) return null;
+      return bkkPartsOf(dtStr);
+    }
     var dt = value instanceof Date ? value : toDate(value);
     if (!dt || isNaN(dt.getTime())) return null;
-    return { y: dt.getFullYear(), m: dt.getMonth() + 1, d: dt.getDate() };
+    return bkkPartsOf(dt);
   }
 
   function ymdParts(y, m, d) {
@@ -618,8 +630,8 @@ import * as api from './api.js';
   }
 
   function todayYmd() {
-    var now = new Date();
-    return ymdParts(now.getFullYear(), now.getMonth() + 1, now.getDate());
+    var p = bkkPartsOf(new Date());
+    return ymdParts(p.y, p.m, p.d);
   }
 
   // Kỳ sao kê kết thúc ngày statementDay hằng tháng: từ statementDay tháng
