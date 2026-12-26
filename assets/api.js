@@ -682,3 +682,19 @@ export function addCardCredit(values) {
 export function refundExpense(id) {
   return post('refundExpense', { id: id });
 }
+
+export function pushState() {
+  return post('pushState', {});
+}
+
+export function pushSubscribe(subscription, label) {
+  return post('pushSubscribe', { subscription: subscription, label: label || '' });
+}
+
+export function pushUnsubscribe(endpoint, id) {
+  return post('pushUnsubscribe', { endpoint: endpoint || '', id: id || '' });
+}
+
+export function pushTest() {
+  return post('pushTest', {});
+}

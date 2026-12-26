@@ -1,5 +1,6 @@
 import { createBackend } from './backend.js';
 import { sha256Bytes, hmacSha256, utf8, toBase64Url, fromBase64Url, toBytes } from './crypto.js';
+import { pushConfigured, validPushSubscription, sendWebPush } from './push.js';
 
 const APP_REV = 'w3';
 
@@ -57,6 +58,10 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)',
   'CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, v TEXT, exp INTEGER NOT NULL DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)',
+  // Đăng ký Web Push theo thành viên/thiết bị (bảng riêng, không nằm trong export 14 tab).
+  'CREATE TABLE IF NOT EXISTS push_subs (id TEXT PRIMARY KEY, member_id TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, label TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS idx_push_subs_member ON push_subs (member_id)',
+  'CREATE TABLE IF NOT EXISTS push_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)',
   // Revs của từng tab là dữ liệu có thể truy vấn -> bảng SQL, không lưu JSON.
   'CREATE TABLE IF NOT EXISTS tab_revs (tab TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 0)'
 ];
@@ -154,6 +159,7 @@ export class FamilyDB {
     this._revs = null;
     this._dirty = new Set();
     this._mailQueued = false;
+    this._pushQueued = false;
     this._stats = { rowsRead: 0, rowsWritten: 0, sqlQueries: 0, charsOut: 0, responses: 0, cacheHits: 0 };
     this._lastMaintain = 0;
     this._dirtyTabs = new Set();
@@ -179,6 +185,12 @@ export class FamilyDB {
         };
       },
       mail: function (message) { self.queueMail(message); },
+      push: function (message) { self.queuePush(message); },
+      pushConfigured: function () { return pushConfigured(self.env); },
+      pushPublicKey: function () { return String((self.env && self.env.VAPID_PUBLIC_KEY) || ''); },
+      pushSave: function (memberId, sub, label) { return self.pushSave(memberId, sub, label); },
+      pushRemove: function (memberId, id, endpoint) { return self.pushRemove(memberId, id, endpoint); },
+      pushList: function (memberId) { return self.pushList(memberId); },
       mailQuota: function () { return 100; },
       mailConfigured: function () { return self.mailConfigured(); },
       log: function (message) { console.log(String(message)); },
@@ -1036,6 +1048,127 @@ export class FamilyDB {
     }
   }
 
+  /* ------------------------------ web push ----------------------------- */
+
+  pushSave(memberId, sub, label) {
+    if (!pushConfigured(this.env)) throw new Error('Thông báo đẩy chưa được cấu hình trên máy chủ.');
+    if (!validPushSubscription(sub)) throw new Error('Thông tin đăng ký thông báo không hợp lệ.');
+    const endpoint = String(sub.endpoint);
+    const p256dh = String(sub.keys.p256dh);
+    const auth = String(sub.keys.auth);
+    const safeLabel = String(label || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80);
+    const now = Date.now();
+    const existing = this.sql.exec('SELECT id FROM push_subs WHERE endpoint = ?', endpoint).toArray()[0];
+    let id;
+    if (existing) {
+      id = String(existing.id);
+      this.sql.exec('UPDATE push_subs SET member_id = ?, p256dh = ?, auth = ?, label = ?, updated_at = ? WHERE id = ?',
+        String(memberId), p256dh, auth, safeLabel, now, id);
+    } else {
+      id = 'push-' + toBase64Url(sha256Bytes(utf8(endpoint))).slice(0, 22);
+      this.sql.exec('INSERT INTO push_subs (id, member_id, endpoint, p256dh, auth, label, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        id, String(memberId), endpoint, p256dh, auth, safeLabel, now, now);
+    }
+    const row = this.sql.exec('SELECT id, label, created_at, updated_at FROM push_subs WHERE id = ?', id).toArray()[0] || {};
+    return {
+      id: String(row.id || id),
+      label: String(row.label || ''),
+      createdAt: Number(row.created_at) || now,
+      updatedAt: Number(row.updated_at) || now
+    };
+  }
+
+  pushRemove(memberId, id, endpoint) {
+    let where = '';
+    let params = [];
+    if (id) { where = 'member_id = ? AND id = ?'; params = [String(memberId), String(id)]; }
+    else if (endpoint) { where = 'member_id = ? AND endpoint = ?'; params = [String(memberId), String(endpoint)]; }
+    else return { removed: 0 };
+    const had = this.sql.exec('SELECT COUNT(*) AS n FROM push_subs WHERE ' + where, ...params).toArray()[0] || {};
+    this.sql.exec('DELETE FROM push_subs WHERE ' + where, ...params);
+    return { removed: Number(had.n) || 0 };
+  }
+
+  pushList(memberId) {
+    return this.sql.exec('SELECT id, label, created_at, updated_at FROM push_subs WHERE member_id = ? ORDER BY updated_at DESC', String(memberId)).toArray()
+      .map(function (r) {
+        return {
+          id: String(r.id),
+          label: String(r.label || ''),
+          createdAt: Number(r.created_at) || 0,
+          updatedAt: Number(r.updated_at) || 0
+        };
+      });
+  }
+
+  queuePush(message) {
+    if (!message || !pushConfigured(this.env)) return;
+    const targets = (message.to || []).map(String).filter(Boolean);
+    if (!targets.length) return;
+    const placeholders = targets.map(function () { return '?'; }).join(',');
+    const have = this.sql.exec('SELECT COUNT(*) AS n FROM push_subs WHERE member_id IN (' + placeholders + ')', ...targets).toArray()[0] || {};
+    if (!(Number(have.n) > 0)) return;
+    const payload = JSON.stringify({
+      to: targets,
+      title: String(message.title || 'Sổ Chi Tiêu Gia Đình').slice(0, 120),
+      body: String(message.body || '').slice(0, 400),
+      tag: String(message.tag || '').slice(0, 80),
+      url: String(message.url || '#overview').slice(0, 120)
+    });
+    this.sql.exec('INSERT INTO push_outbox (payload, created) VALUES (?, ?)', payload, Date.now());
+    this._pushQueued = true;
+  }
+
+  async flushPush() {
+    if (!pushConfigured(this.env)) return;
+    const pending = this.sql.exec('SELECT id, payload, tries FROM push_outbox WHERE tries < 5 ORDER BY id LIMIT 10').toArray();
+    for (const entry of pending) {
+      let msg = null;
+      try { msg = JSON.parse(entry.payload); } catch (err) { msg = null; }
+      if (!msg) {
+        this.sql.exec('DELETE FROM push_outbox WHERE id = ?', entry.id);
+        continue;
+      }
+      const targets = Array.isArray(msg.to) ? msg.to.map(String).filter(Boolean) : [];
+      let subs = [];
+      if (targets.length) {
+        const placeholders = targets.map(function () { return '?'; }).join(',');
+        subs = this.sql.exec('SELECT id, member_id, endpoint, p256dh, auth FROM push_subs WHERE member_id IN (' + placeholders + ')', ...targets).toArray();
+      }
+      if (!subs.length) {
+        this.sql.exec('DELETE FROM push_outbox WHERE id = ?', entry.id);
+        continue;
+      }
+      let anyOk = false;
+      let retryable = false;
+      for (const sub of subs) {
+        try {
+          const res = await sendWebPush(
+            { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+            { title: msg.title || 'Sổ Chi Tiêu Gia Đình', body: msg.body || '', tag: msg.tag || '', url: msg.url || '#overview' },
+            this.env
+          );
+          if (res.ok) anyOk = true;
+          else if (res.gone) {
+            this.sql.exec('DELETE FROM push_subs WHERE id = ?', sub.id);
+            console.log('[push] đã gỡ đăng ký hết hạn: ' + sub.id);
+          } else {
+            retryable = true;
+            console.log('[push] gửi lỗi HTTP ' + res.status + ' tới ' + sub.id);
+          }
+        } catch (err) {
+          retryable = true;
+          console.log('[push] lỗi gửi: ' + String(err && err.message || err));
+        }
+      }
+      if (anyOk || !retryable) {
+        this.sql.exec('DELETE FROM push_outbox WHERE id = ?', entry.id);
+      } else {
+        this.sql.exec('UPDATE push_outbox SET tries = tries + 1 WHERE id = ?', entry.id);
+      }
+    }
+  }
+
   /* ------------------------------ realtime ---------------------------- */
 
   broadcast(version) {
@@ -1804,6 +1937,18 @@ export class FamilyDB {
       if (!this.authorizedAdmin(request)) return jsonResponse({ ok: false, error: 'forbidden' }, 403);
       return jsonResponse({ ok: true, tabs: Object.keys(this.backend.TABS) });
     }
+    if (url.pathname === '/__push') {
+      if (!this.authorizedAdmin(request)) return jsonResponse({ ok: false, error: 'forbidden' }, 403);
+      if (url.searchParams.get('clear') === '1') {
+        this.sql.exec('DELETE FROM push_outbox');
+        return jsonResponse({ ok: true, cleared: true });
+      }
+      const subscriptions = this.sql.exec('SELECT id, member_id, label, created_at, updated_at, endpoint FROM push_subs ORDER BY updated_at DESC').toArray()
+        .map(function (r) { return { id: String(r.id), memberId: String(r.member_id), label: String(r.label || ''), createdAt: Number(r.created_at) || 0, updatedAt: Number(r.updated_at) || 0, endpoint: String(r.endpoint) }; });
+      const outbox = this.sql.exec('SELECT id, payload, created, tries FROM push_outbox ORDER BY id DESC LIMIT 50').toArray()
+        .map(function (r) { return { id: Number(r.id), payload: JSON.parse(r.payload), created: Number(r.created) || 0, tries: Number(r.tries) || 0 }; });
+      return jsonResponse({ ok: true, configured: pushConfigured(this.env), publicKey: String((this.env && this.env.VAPID_PUBLIC_KEY) || ''), subscriptions: subscriptions, outbox: outbox });
+    }
 
     let body;
     try {
@@ -1820,6 +1965,8 @@ export class FamilyDB {
     // thành công thì commit tất cả, lỗi thì SQLite tự rollback toàn bộ.
     // Riêng cache/mail được phát lại sau rollback (đăng nhập sai vẫn phải
     // đếm số lần sai để khoá tạm, thư đã xếp hàng vẫn phải gửi).
+    this._mailQueued = false;
+    this._pushQueued = false;
     let result = null;
     let sideEffects = [];
     let cacheKey = '';
@@ -1929,6 +2076,11 @@ export class FamilyDB {
       this._mailQueued = false;
       const job = this.flushOutbox();
       if (this.ctx.waitUntil) this.ctx.waitUntil(job);
+    }
+    if (this._pushQueued) {
+      this._pushQueued = false;
+      const pushJob = this.flushPush();
+      if (this.ctx.waitUntil) this.ctx.waitUntil(pushJob);
     }
 
     return listText !== null ? this.sendText(listText, request) : this.send(result, request);
@@ -2052,6 +2204,7 @@ export class FamilyDB {
         }
         this.sql.exec('DELETE FROM cache WHERE exp > 0 AND exp < ?', Date.now());
         this.sql.exec('DELETE FROM outbox WHERE tries >= 20');
+        this.sql.exec('DELETE FROM push_outbox WHERE tries >= 5');
         try { this.sql.exec('ANALYZE'); } catch (e) { /* thong ke planner, co cung tot khong co cung khong sao */ }
         if (this._ftsOk) { try { this.sql.exec("INSERT INTO exp_fts(exp_fts) VALUES('optimize')"); } catch (e) { /* bo qua */ } }
         if (!this.getProp('SEARCHTEXT_READY')) this.backfillSearchText(50000);
@@ -2067,6 +2220,7 @@ export class FamilyDB {
     this._sideEffects = [];
     this._dirtyTabs = new Set();
     try { await this.flushOutbox(); } catch (err) { /* bỏ qua */ }
+    try { await this.flushPush(); } catch (err) { /* bỏ qua */ }
     try { await this.backupToR2(); } catch (err) { console.log('[backup] ' + String(err && err.message || err)); }
     try { await this.ctx.storage.setAlarm(nextPeriodicTime()); } catch (err) { /* bỏ qua */ }
   }

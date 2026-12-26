@@ -218,6 +218,12 @@ function handle(body) {
     throw childErr;
   }
 
+  // Thông báo đẩy: không đổi dữ liệu nghiệp vụ nên không bump version / không phát WS.
+  if (action === 'pushState') return doPushState(me, body);
+  if (action === 'pushSubscribe') return withLock(function () { return doPushSubscribe(me, body); });
+  if (action === 'pushUnsubscribe') return withLock(function () { return doPushUnsubscribe(me, body); });
+  if (action === 'pushTest') return withLock(function () { return doPushTest(me, body); });
+
   if (WRITE_ACTIONS[action] === 1) {
     return withLock(function () {
       var res = dispatch(action, me, body);
@@ -819,6 +825,82 @@ function allAgreed() {
   return JSON.stringify(agreed);
 }
 
+/* ========================= WEB PUSH NOTIFY ========================= */
+
+// Gửi thông báo đẩy tới các thành viên (mỗi người có thể nhiều thiết bị).
+// Thất bại không được làm hỏng thao tác ghi chính.
+function otherMemberIds(meId) {
+  return memberIds().filter(function (id) { return id !== String(meId); });
+}
+
+function pushName(id) {
+  var row = memberById(id);
+  return row ? (str(row.name) || 'Thành viên') : 'Thành viên';
+}
+
+function pushMoney(value) {
+  var n = Math.round(num(value) || 0);
+  var s = String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (n < 0 ? '-' : '') + s + 'đ';
+}
+
+function notifyPush(toIds, title, body, tag, url) {
+  try {
+    if (typeof host.push !== 'function') return;
+    var targets = [];
+    (toIds || []).forEach(function (id) {
+      id = str(id);
+      if (id && targets.indexOf(id) === -1) targets.push(id);
+    });
+    if (!targets.length) return;
+    host.push({
+      to: targets,
+      title: str(title),
+      body: str(body),
+      tag: str(tag),
+      url: str(url) || '#expenses'
+    });
+  } catch (err) {
+    Logger.log('[push] ' + String(err && err.message || err));
+  }
+}
+
+function doPushState(me, body) {
+  var configured = typeof host.pushConfigured === 'function' ? !!host.pushConfigured() : false;
+  var publicKey = typeof host.pushPublicKey === 'function' ? String(host.pushPublicKey() || '') : '';
+  var devices = [];
+  try {
+    if (typeof host.pushList === 'function') devices = host.pushList(me.id) || [];
+  } catch (err) { devices = []; }
+  return { ok: true, configured: configured, publicKey: configured ? publicKey : '', devices: devices };
+}
+
+function doPushSubscribe(me, body) {
+  var sub = body && body.subscription;
+  if (!sub && body && body.endpoint) {
+    sub = { endpoint: body.endpoint, keys: { p256dh: body.p256dh, auth: body.auth } };
+  }
+  if (typeof host.pushSave !== 'function') throw new Error('Máy chủ chưa hỗ trợ thông báo đẩy.');
+  var device = host.pushSave(me.id, sub, body && body.label);
+  return { ok: true, device: device };
+}
+
+function doPushUnsubscribe(me, body) {
+  if (typeof host.pushRemove !== 'function') return { ok: true, removed: 0 };
+  var res = host.pushRemove(me.id, str(body && body.id), str(body && body.endpoint)) || { removed: 0 };
+  return { ok: true, removed: Number(res.removed) || 0 };
+}
+
+function doPushTest(me, body) {
+  if (typeof host.pushConfigured === 'function' && !host.pushConfigured()) {
+    throw new Error('Thông báo đẩy chưa được cấu hình trên máy chủ.');
+  }
+  var devices = typeof host.pushList === 'function' ? (host.pushList(me.id) || []) : [];
+  if (!devices.length) throw new Error('Thiết bị này chưa bật thông báo. Hãy bật thông báo trước.');
+  notifyPush([me.id], 'Thông báo thử', 'Thông báo đẩy đang hoạt động trên thiết bị này.', 'push-test-' + Date.now(), '#overview');
+  return { ok: true, devices: devices.length };
+}
+
 function escapeHtml(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -1171,10 +1253,11 @@ function doAddExpense(me, body) {
   var agreed = {};
   memberIds().forEach(function (id) { agreed[id] = id === me.id ? true : null; });
 
+  var amount = cleanAmount(body.amount);
   appendObject('expenses', {
     id: id,
     title: title.slice(0, 80),
-    amount: cleanAmount(body.amount),
+    amount: amount,
     category: manualExpenseCategory(body.category),
     reason: reason.slice(0, 300),
     requester: me.id,
@@ -1182,6 +1265,9 @@ function doAddExpense(me, body) {
     status: 'pending',
     agreed: JSON.stringify(agreed)
   });
+  notifyPush(otherMemberIds(me.id), 'Yêu cầu chi mới',
+    pushName(me.id) + ' gửi: ' + title.slice(0, 60) + ' · ' + pushMoney(amount),
+    'expense-' + id, '#expenses');
   return { ok: true };
 }
 
@@ -1293,6 +1379,11 @@ function doApprove(me, body) {
     patch.approvedAt = nowIso();
   }
   updateById('expenses', body.id, patch);
+  if (all && str(row.requester) !== me.id) {
+    notifyPush([str(row.requester)], 'Yêu cầu chi đã được duyệt',
+      pushName(me.id) + ' đã duyệt: ' + str(row.title) + ' · ' + pushMoney(row.amount),
+      'expense-' + body.id + '-approved', '#expenses');
+  }
   return { ok: true, approved: all, approvedAt: patch.approvedAt || '' };
 }
 
@@ -1361,6 +1452,11 @@ function doReject(me, body) {
     rejectedAt: rejectedAt,
     rejectNote: note
   });
+  if (str(row.requester) !== me.id) {
+    notifyPush([str(row.requester)], 'Yêu cầu chi bị từ chối',
+      pushName(me.id) + ' từ chối: ' + str(row.title) + ' · ' + pushMoney(row.amount) + (note ? ' — ' + note : ''),
+      'expense-' + body.id + '-rejected', '#expenses');
+  }
   return { ok: true, rejectedAt: rejectedAt, rejectNote: note };
 }
 
@@ -1387,6 +1483,9 @@ function doCancel(me, body) {
     cancelledAt: cancelledAt,
     cancelReason: reason
   });
+  notifyPush(otherMemberIds(me.id), 'Yêu cầu chi đã huỷ',
+    pushName(me.id) + ' đã huỷ: ' + str(row.title) + ' · ' + pushMoney(row.amount) + (reason ? ' — ' + reason : ''),
+    'expense-' + body.id + '-cancelled', '#expenses');
   return { ok: true, cancelledAt: cancelledAt, cancelReason: reason };
 }
 
@@ -1512,6 +1611,9 @@ function doUrgentPurchase(me, body) {
     cardCycle: pay.cardCycle,
     agreed: JSON.stringify(agreed)
   });
+  notifyPush(otherMemberIds(me.id), 'Chi gấp cần xác nhận',
+    pushName(me.id) + ' đã chi gấp: ' + str(row.title) + ' · ' + pushMoney(row.amount),
+    'expense-' + body.id + '-urgent', '#expenses');
   return { ok: true, purchasedAt: moment.purchasedAt, urgentAt: urgentAt, dateType: moment.dateType, paymentMethod: pay.paymentMethod, cardId: pay.cardId, cardPaidAt: pay.cardPaidAt };
 }
 
@@ -1537,6 +1639,12 @@ function doUrgentAck(me, body) {
     urgentAckNote: note,
     agreed: JSON.stringify(agreed)
   });
+  var ackTarget = str(row.urgentBy) || str(row.requester);
+  if (ackTarget && ackTarget !== me.id) {
+    notifyPush([ackTarget], ok ? 'Đã xác nhận chi gấp' : 'Có phản hồi về chi gấp',
+      pushName(me.id) + (ok ? ' đã xác nhận: ' : ' phản đối: ') + str(row.title) + ' · ' + pushMoney(row.amount) + (note ? ' — ' + note : ''),
+      'expense-' + body.id + '-ack', '#expenses');
+  }
   return {
     ok: true,
     urgentAck: ok ? 'ok' : 'no',
@@ -1800,6 +1908,9 @@ function doRefundExpense(me, body) {
 
   appendObject('expenses', refundRow);
   updateById('expenses', row.id, { refundedAt: now, refundId: refundId });
+  notifyPush(otherMemberIds(me.id), 'Đã hoàn tiền khoản chi',
+    pushName(me.id) + ' hoàn tiền: ' + str(row.title) + ' · ' + pushMoney(amount),
+    'expense-' + row.id + '-refund', '#expenses');
   return {
     ok: true,
     refundId: refundId,
@@ -3393,6 +3504,11 @@ function nfAddChildRequest(me, body) {
   };
   if (!me.child) row.agreed[me.id] = true;
   nfInsert('childRequests', row);
+  var childForPush = nfChildById(childId);
+  notifyPush(otherMemberIds(me.id), 'Yêu cầu mua cho con',
+    (me.child ? (str(me.name) || 'Con') : pushName(row.createdBy)) + ': ' + title + ' · ' + pushMoney(amount) +
+      (childForPush ? ' (' + str(childForPush.name) + ')' : ''),
+    'childreq-' + row.id, '#children');
   return { ok: true, request: row };
 }
 

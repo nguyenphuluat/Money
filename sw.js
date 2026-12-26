@@ -1,9 +1,9 @@
 /* Sổ Chi Tiêu Gia Đình — service worker cho PWA */
-var CACHE = 'sochitieu-v20261225201421';
+var CACHE = 'sochitieu-v20261226121218';
 var SHELL = [
   './index.html',
-  './assets/app.min.css?v=20261225201421',
-  './assets/app.min.js?v=20261225201421',
+  './assets/app.min.css?v=20261226121218',
+  './assets/app.min.js?v=20261226121218',
   './assets/favicon.svg',
   './manifest.json'
 ];
@@ -73,6 +73,46 @@ self.addEventListener('fetch', function (event) {
         }
         return res;
       });
+    })
+  );
+});
+
+// Web Push: nhận thông báo kể cả khi app đã đóng (Android Chrome / iPhone PWA).
+self.addEventListener('push', function (event) {
+  var data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (err) {
+    try { data = { body: event.data ? event.data.text() : '' }; } catch (e2) { data = {}; }
+  }
+  var title = data.title || 'Sổ Chi Tiêu Gia Đình';
+  var options = {
+    body: data.body || '',
+    tag: data.tag || 'sochitieu',
+    renotify: !!data.tag,
+    icon: './assets/icon-192.png',
+    badge: './assets/icon-192.png',
+    data: { url: data.url || './#overview' }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  var rel = (event.notification.data && event.notification.data.url) || './#overview';
+  var target = new URL(rel, self.location.href).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var client = list[i];
+        if (new URL(client.url).origin !== self.location.origin) continue;
+        if ('focus' in client) { try { client.focus(); } catch (err) {} }
+        if ('navigate' in client) {
+          return client.navigate(target).catch(function () { return client; });
+        }
+        return client;
+      }
+      return self.clients.openWindow(target);
     })
   );
 });

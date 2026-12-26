@@ -4,6 +4,10 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "vars": {
+    "VAPID_PUBLIC_KEY": "BG1vHcLMKaVFwU9NpQJBowSQV-duW1_7mxtyK5tsCpqnOgVxfUUnG41HjVsnoZ3rxEI7fneKHFOCcBsp0CAq4Tg",
+    "VAPID_SUBJECT": "mailto:sochitieu@ongluatlangvang.workers.dev"
+  },
   "durable_objects": {
     "bindings": [
       { "name": "FAMILY", "class_name": "FamilyDB" }

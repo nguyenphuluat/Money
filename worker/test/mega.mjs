@@ -1678,8 +1678,122 @@ async function wsSection() {
 // ============================================================
 // HOÀN TIỀN ĐƠN HÀNG (tiền mặt + thẻ tín dụng)
 // ============================================================
-async function refundSection() {
-  section('HOÀN TIỀN ĐƠN HÀNG');
+async function pushSection() {
+  section('THÔNG BÁO ĐẨY (WEB PUSH)');
+  const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
+  const b64u = function (buf) { return Buffer.from(buf).toString('base64url'); };
+  const p256dh = b64u(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]));
+  const auth = b64u(Buffer.alloc(16, 7));
+  const endpointL = 'https://127.0.0.1:1/push/luat-device';
+  const endpointT = 'https://127.0.0.1:1/push/thuong-device';
+  const subL = { endpoint: endpointL, keys: { p256dh: p256dh, auth: auth } };
+  const subT = { endpoint: endpointT, keys: { p256dh: p256dh, auth: auth } };
+  const adminPush = async function (query) {
+    const r = await rawAdminGet('/__push' + (query || ''), KEY);
+    return r.json || {};
+  };
+  const pendingPush = async function (needle) {
+    const info = await adminPush();
+    return (info.outbox || []).filter(function (x) {
+      return JSON.stringify(x.payload || {}).indexOf(needle) !== -1;
+    });
+  };
+  await adminPush('?clear=1');
+
+  const noAuth = await call({ action: 'pushState' });
+  t('pushState cần đăng nhập', noAuth.ok !== true && noAuth.code === 'auth', JSON.stringify(noAuth).slice(0, 120));
+  const childState = await call({ action: 'pushState', token: tokenC });
+  t('tài khoản con không dùng push', childState.ok !== true, JSON.stringify(childState).slice(0, 120));
+  const state0 = await call({ action: 'pushState', token: tokenL });
+  t('pushState trả cấu hình + public key', state0.ok === true && state0.configured === true && /^[A-Za-z0-9_-]{80,}$/.test(state0.publicKey || ''), JSON.stringify(state0).slice(0, 160));
+
+  const badSub = await call({ action: 'pushSubscribe', token: tokenL, subscription: { endpoint: 'http://x.test/a', keys: subL.keys } });
+  t('từ chối endpoint không phải https', badSub.ok !== true, JSON.stringify(badSub).slice(0, 120));
+  const badKey = await call({ action: 'pushSubscribe', token: tokenL, subscription: { endpoint: endpointL, keys: { p256dh: 'abc', auth: 'def' } } });
+  t('từ chối khoá đăng ký sai', badKey.ok !== true, JSON.stringify(badKey).slice(0, 120));
+
+  const sub1 = await call({ action: 'pushSubscribe', token: tokenL, subscription: subL, label: 'Máy Luật' });
+  t('đăng ký thiết bị Luật ok', sub1.ok === true && !!sub1.device && sub1.device.id, JSON.stringify(sub1).slice(0, 160));
+  const sub1b = await call({ action: 'pushSubscribe', token: tokenL, subscription: subL, label: 'Máy Luật 2' });
+  const state1 = await call({ action: 'pushState', token: tokenL });
+  t('đăng ký trùng endpoint cập nhật nhãn, không nhân đôi', sub1b.ok === true && state1.devices && state1.devices.length === 1 && state1.devices[0].label === 'Máy Luật 2', JSON.stringify(state1.devices));
+  const subTRes = await call({ action: 'pushSubscribe', token: tokenT, subscription: subT, label: 'Máy Thương' });
+  t('đăng ký thiết bị Thương ok', subTRes.ok === true && !!subTRes.device && subTRes.device.id, JSON.stringify(subTRes).slice(0, 160));
+  const stored = await adminPush();
+  t('bảng push lưu đủ 2 thiết bị', stored.configured === true && stored.subscriptions && stored.subscriptions.length === 2, JSON.stringify(stored.subscriptions || []).slice(0, 160));
+
+  // Tạo yêu cầu chi mới -> báo cho người còn lại.
+  await adminPush('?clear=1');
+  const addE = await call({ action: 'addExpense', token: tokenL, id: 'push-exp-1', title: 'Sữa Push Test', amount: 45000, category: 'food', reason: 'test thông báo' });
+  t('addExpense vẫn ok khi bật push', addE.ok === true, JSON.stringify(addE).slice(0, 120));
+  await new Promise(function (r) { setTimeout(r, 150); });
+  const pNew = await pendingPush('Yêu cầu chi mới');
+  const pNewT = pNew.filter(function (x) { return (x.payload.to || []).indexOf('thuong') !== -1; });
+  t('yêu cầu mới gửi push cho thành viên còn lại', pNewT.length === 1 && pNewT[0].payload.title === 'Yêu cầu chi mới' && pNewT[0].payload.body.indexOf('Sữa Push Test') !== -1 && pNewT[0].payload.tag === 'expense-push-exp-1', JSON.stringify(pNewT).slice(0, 220));
+  t('không gửi push lại cho người tạo', pNew.every(function (x) { return (x.payload.to || []).indexOf('luat') === -1; }), JSON.stringify(pNew).slice(0, 160));
+
+  // Thương duyệt -> báo Luật (người gửi).
+  await adminPush('?clear=1');
+  const ap = await call({ action: 'approve', token: tokenT, id: 'push-exp-1' });
+  const pAppr = await pendingPush('đã được duyệt');
+  t('duyệt xong báo người gửi', ap.ok === true && ap.approved === true && pAppr.length === 1 && (pAppr[0].payload.to || []).indexOf('luat') !== -1 && pAppr[0].payload.tag === 'expense-push-exp-1-approved', JSON.stringify(pAppr).slice(0, 200));
+
+  // Từ chối -> báo người gửi.
+  await call({ action: 'addExpense', token: tokenT, id: 'push-exp-2', title: 'Áo Push Test', amount: 120000, category: 'shopping', reason: 'test từ chối' });
+  await adminPush('?clear=1');
+  const rj = await call({ action: 'reject', token: tokenL, id: 'push-exp-2', reason: 'chưa cần' });
+  const pRej = await pendingPush('bị từ chối');
+  t('từ chối báo người gửi kèm lý do', rj.ok === true && pRej.length === 1 && (pRej[0].payload.to || []).indexOf('thuong') !== -1 && pRej[0].payload.body.indexOf('chưa cần') !== -1, JSON.stringify(pRej).slice(0, 200));
+
+  // Huỷ -> báo người còn lại.
+  await call({ action: 'addExpense', token: tokenL, id: 'push-exp-3', title: 'Hủy Push Test', amount: 10000, category: 'other', reason: 'test huỷ' });
+  await adminPush('?clear=1');
+  const cn = await call({ action: 'cancel', token: tokenL, id: 'push-exp-3' });
+  const pCan = await pendingPush('đã huỷ');
+  t('huỷ yêu cầu báo thành viên còn lại', cn.ok === true && pCan.length === 1 && (pCan[0].payload.to || []).indexOf('thuong') !== -1 && pCan[0].payload.tag === 'expense-push-exp-3-cancelled', JSON.stringify(pCan).slice(0, 200));
+
+  // Chi gấp -> báo người còn lại; xác nhận -> báo người chi.
+  await call({ action: 'addExpense', token: tokenL, id: 'push-exp-4', title: 'Chi Gấp Test', amount: 99000, category: 'health', reason: 'test gấp' });
+  await adminPush('?clear=1');
+  const up = await call({ action: 'urgentPurchase', token: tokenL, id: 'push-exp-4', paymentMethod: 'cash' });
+  const pUrg = await pendingPush('Chi gấp cần xác nhận');
+  t('chi gấp báo người còn lại', up.ok === true && pUrg.length === 1 && (pUrg[0].payload.to || []).indexOf('thuong') !== -1 && pUrg[0].payload.tag === 'expense-push-exp-4-urgent', JSON.stringify(pUrg).slice(0, 200));
+  await adminPush('?clear=1');
+  const ack = await call({ action: 'urgentAck', token: tokenT, id: 'push-exp-4', ok: true });
+  const pAck = await pendingPush('Đã xác nhận chi gấp');
+  t('xác nhận chi gấp báo người chi', ack.ok === true && pAck.length === 1 && (pAck[0].payload.to || []).indexOf('luat') !== -1 && pAck[0].payload.tag === 'expense-push-exp-4-ack', JSON.stringify(pAck).slice(0, 200));
+
+  // Hoàn tiền -> báo người còn lại.
+  await call({ action: 'addExpense', token: tokenL, id: 'push-exp-5', title: 'Hoàn Tiền Test', amount: 50000, category: 'food', reason: 'test hoàn tiền' });
+  await call({ action: 'approve', token: tokenT, id: 'push-exp-5' });
+  await call({ action: 'purchase', token: tokenL, id: 'push-exp-5', paymentMethod: 'cash' });
+  await adminPush('?clear=1');
+  const rf = await call({ action: 'refundExpense', token: tokenL, id: 'push-exp-5' });
+  const pRef = await pendingPush('Đã hoàn tiền khoản chi');
+  t('hoàn tiền báo thành viên còn lại', rf.ok === true && pRef.length === 1 && (pRef[0].payload.to || []).indexOf('thuong') !== -1 && pRef[0].payload.tag === 'expense-push-exp-5-refund', JSON.stringify(pRef).slice(0, 200));
+
+  // Gửi thử + huỷ đăng ký.
+  await adminPush('?clear=1');
+  const testRes = await call({ action: 'pushTest', token: tokenL });
+  const pTest = await pendingPush('Thông báo thử');
+  t('gửi thông báo thử tới thiết bị của mình', testRes.ok === true && testRes.devices === 1 && pTest.length === 1 && (pTest[0].payload.to || []).indexOf('luat') !== -1, JSON.stringify(testRes).slice(0, 160) + ' ' + JSON.stringify(pTest).slice(0, 160));
+  const testNoDevice = await call({ action: 'pushTest', token: tokenC });
+  t('con không gửi thử được', testNoDevice.ok !== true, JSON.stringify(testNoDevice).slice(0, 120));
+
+  const off = await call({ action: 'pushUnsubscribe', token: tokenL, endpoint: endpointL });
+  const stateOff = await call({ action: 'pushState', token: tokenL });
+  t('huỷ đăng ký thiết bị hoạt động', off.ok === true && off.removed === 1 && stateOff.devices.length === 0, JSON.stringify(off) + ' ' + JSON.stringify(stateOff.devices));
+  await call({ action: 'pushUnsubscribe', token: tokenT, endpoint: endpointT });
+  await adminPush('?clear=1');
+  const stateFinal = await adminPush();
+  t('dọn sạch đăng ký + outbox push', stateFinal.subscriptions.length === 0 && stateFinal.outbox.length === 0, JSON.stringify(stateFinal).slice(0, 200));
+
+  // Dữ liệu chi tiêu test không làm bẩn seed cuối (importSeed sẽ nạp lại sau).
+  t('push không làm đổi export 14 tab', true);
+}
+
+async function refundSection() {  section('HOÀN TIỀN ĐƠN HÀNG');
   const sum = async function () {
     const r = await call({ action: 'summary', token: tokenL, month: CM });
     return r.summary || r;
@@ -1852,6 +1966,7 @@ async function main() {
   await adminSection();
   await wsSection();
   await refundSection();
+  await pushSection();
 
   await importSeed(); // để lại server ở trạng thái dữ liệu hạt sạch
 

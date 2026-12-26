@@ -163,7 +163,9 @@ import * as api from './api.js';
     vehicle: '<path d="m4 10 1.6-4h12.8L20 10"/><path d="M3.5 10h17v6.2h-17z"/><circle cx="7.2" cy="16.8" r="1.6"/><circle cx="16.8" cy="16.8" r="1.6"/><path d="M7.2 16.8h9.6"/>',
     gift: '<path d="M4 10h16v10H4z"/><path d="M3 6.5h18V10H3z"/><path d="M12 6.5V20"/><path d="M12 6.5C9.8 6.5 8 5.4 8 4s1.2-2 2.4-1.2C11.4 3.4 12 6.5 12 6.5ZM12 6.5c2.2 0 4-1.1 4-2.5s-1.2-2-2.4-1.2C12.6 3.4 12 6.5 12 6.5Z"/>',
     refresh: '<path d="M20 11a8 8 0 0 0-14.7-4L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.7 4L21 15"/><path d="M21 20v-5h-5"/>',
-    chevron: '<path d="m9 6 6 6-6 6"/>'
+    chevron: '<path d="m9 6 6 6-6 6"/>',
+    bell: '<path d="M6.2 10.4a5.8 5.8 0 0 1 11.6 0c0 4.2 1.7 5.6 1.7 5.6H4.5s1.7-1.4 1.7-5.6Z"/><path d="M9.6 19a2.6 2.6 0 0 0 4.8 0"/>',
+    bellOff: '<path d="m4 4 16 16"/><path d="M8.4 8.9a5.8 5.8 0 0 1 9.4 1.5c0 2.4.6 4 1.1 4.8"/><path d="M6.2 10.4c0 4.2-1.7 5.6-1.7 5.6h11.2"/><path d="M9.6 19a2.6 2.6 0 0 0 4.8 0"/>'
   };
 
   // Dịch chuyển để mực icon (kể cả nét vẽ) cân tâm trong viewBox 24x24:
@@ -397,7 +399,11 @@ import * as api from './api.js';
     refreshing: false,
     lastSync: 0,
     version: null,
-    checking: false
+    checking: false,
+    pushInfo: null,
+    pushSubscribed: false,
+    pushLoading: false,
+    pushBusy: false
   };
 
 
@@ -5310,6 +5316,234 @@ import * as api from './api.js';
     });
   }
 
+  function pushUrlBase64ToBytes(base64String) {
+    var padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    var base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    var raw = atob(base64);
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function pushBytesBase64Url(bytes) {
+    var binary = '';
+    for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function pushIos() {
+    var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function pushIsStandalone() {
+    try {
+      if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+      return navigator.standalone === true;
+    } catch (err) { return false; }
+  }
+
+  function pushSupported() {
+    return typeof navigator !== 'undefined' && 'serviceWorker' in navigator &&
+      typeof window !== 'undefined' && 'PushManager' in window && 'Notification' in window;
+  }
+
+  function pushDeviceLabel() {
+    var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    if (/iPhone|iPad|iPod/i.test(ua)) return 'iPhone / iPad';
+    if (/Android/i.test(ua)) return 'Android';
+    if (/Windows/i.test(ua)) return 'Windows';
+    if (/Macintosh|Mac OS/i.test(ua)) return 'Mac';
+    return 'Thiết bị';
+  }
+
+  function ensureSwRegistration() {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return Promise.resolve(null);
+    return navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function () {
+      return navigator.serviceWorker.ready;
+    }).catch(function () { return null; });
+  }
+
+  function getPushSubscription() {
+    return ensureSwRegistration().then(function (reg) {
+      if (!reg || !reg.pushManager) return null;
+      return reg.pushManager.getSubscription().catch(function () { return null; });
+    }).catch(function () { return null; });
+  }
+
+  function subscriptionToJson(sub) {
+    if (!sub) return null;
+    try {
+      if (typeof sub.toJSON === 'function') {
+        var j = sub.toJSON();
+        if (j && j.endpoint && j.keys && j.keys.p256dh && j.keys.auth) {
+          return { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } };
+        }
+      }
+    } catch (err) { /* thử đường getKey */ }
+    try {
+      var p = sub.getKey ? sub.getKey('p256dh') : null;
+      var a = sub.getKey ? sub.getKey('auth') : null;
+      if (p && a) {
+        return {
+          endpoint: sub.endpoint,
+          keys: {
+            p256dh: pushBytesBase64Url(new Uint8Array(p)),
+            auth: pushBytesBase64Url(new Uint8Array(a))
+          }
+        };
+      }
+    } catch (err2) { /* bỏ qua */ }
+    return null;
+  }
+
+  function pushCardHtml() {
+    var info = state.pushInfo;
+    var ios = pushIos();
+    var standalone = pushIsStandalone();
+    var supported = pushSupported();
+    var perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+    if (ios && !standalone) {
+      return '<div class="form-note">' + icon('info', 16) + '<span>Trên iPhone/iPad, thông báo chỉ hoạt động sau khi <b>Thêm vào Màn hình chính</b>: mở Safari → nút Chia sẻ → “Thêm vào Màn hình chính”, rồi mở app từ biểu tượng và bật thông báo tại đây.</span></div>';
+    }
+    if (!supported) {
+      return '<p class="card-sub">Trình duyệt này chưa hỗ trợ thông báo đẩy. Hãy dùng Chrome (Android/máy tính) hoặc đã thêm app vào Màn hình chính trên iPhone (iOS 16.4 trở lên).</p>';
+    }
+    if (!info) return '<p class="card-sub">Đang kiểm tra thông báo…</p>';
+    if (!info.configured) return '<p class="card-sub">Máy chủ chưa cấu hình thông báo đẩy.</p>';
+    if (perm === 'denied') {
+      return '<div class="form-note is-bad">' + icon('alert', 16) + '<span>Thông báo đang bị chặn cho trang này. Hãy mở cài đặt trình duyệt/điện thoại → Thông báo → cho phép cho Sổ Chi Tiêu Gia Đình.</span></div>';
+    }
+    if (state.pushSubscribed) {
+      return '<div class="form-note">' + icon('check', 16) + '<span>Đang bật thông báo trên thiết bị này. Bạn sẽ nhận thông báo kể cả khi đã đóng app.</span></div>' +
+        '<p class="card-sub">Thiết bị: ' + esc(pushDeviceLabel()) + '</p>' +
+        '<button class="btn btn--secondary btn--block" type="button" data-act="push-test" style="margin-top:10px">' + icon('bell', 17) + 'Gửi thông báo thử</button>' +
+        '<button class="btn btn--ghost btn--block" type="button" data-act="push-off" style="margin-top:8px">' + icon('bellOff', 17) + 'Tắt thông báo trên thiết bị này</button>';
+    }
+    return '<p class="card-sub">Bật để nhận thông báo yêu cầu chi mới, duyệt/từ chối, chi gấp, hoàn tiền… kể cả khi đã đóng app.</p>' +
+      '<button class="btn btn--primary btn--block" type="button" data-act="push-on" style="margin-top:10px">' + icon('bell', 17) + 'Bật thông báo trên thiết bị này</button>' +
+      (ios ? '<p class="card-sub" style="margin-top:8px">Bạn đang mở từ biểu tượng Màn hình chính nên iPhone hỗ trợ Web Push (iOS 16.4 trở lên).</p>' : '');
+  }
+
+  function paintPushCard() {
+    var el = $('#pushCard');
+    if (el) el.innerHTML = pushCardHtml();
+  }
+
+  function loadPushInfo() {
+    if (state.childMode) return Promise.resolve();
+    paintPushCard();
+    if (!pushSupported()) return Promise.resolve();
+    state.pushLoading = true;
+    return Promise.all([
+      api.pushState().catch(function () { return null; }),
+      getPushSubscription()
+    ]).then(function (out) {
+      state.pushLoading = false;
+      if (out[0] && out[0].ok) state.pushInfo = out[0];
+      state.pushSubscribed = !!out[1];
+      paintPushCard();
+    }).catch(function () {
+      state.pushLoading = false;
+      paintPushCard();
+    });
+  }
+
+  async function enablePush() {
+    if (state.pushBusy) return;
+    if (!pushSupported()) {
+      toast('Trình duyệt này chưa hỗ trợ thông báo đẩy.', true);
+      return;
+    }
+    state.pushBusy = true;
+    try {
+      var perm = Notification.permission;
+      if (perm === 'default') {
+        try { perm = await Notification.requestPermission(); } catch (err) { perm = 'denied'; }
+      }
+      if (perm !== 'granted') {
+        toast('Bạn cần cho phép thông báo trong trình duyệt để bật.', true);
+        paintPushCard();
+        return;
+      }
+      var info = state.pushInfo;
+      if (!info || !info.configured || !info.publicKey) {
+        info = await api.pushState();
+        state.pushInfo = info;
+      }
+      if (!info || !info.configured || !info.publicKey) {
+        toast('Máy chủ chưa cấu hình thông báo đẩy.', true);
+        return;
+      }
+      var reg = await ensureSwRegistration();
+      if (!reg || !reg.pushManager) {
+        toast('Chưa sẵn sàng service worker. Thử lại sau.', true);
+        return;
+      }
+      var sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: pushUrlBase64ToBytes(info.publicKey)
+        });
+      }
+      var json = subscriptionToJson(sub);
+      if (!json) throw new Error('Không lấy được thông tin đăng ký thông báo.');
+      await api.pushSubscribe(json, pushDeviceLabel());
+      state.pushSubscribed = true;
+      toast('Đã bật thông báo trên thiết bị này');
+    } catch (err) {
+      fail(err);
+    } finally {
+      state.pushBusy = false;
+      paintPushCard();
+    }
+  }
+
+  async function disablePush() {
+    if (state.pushBusy) return;
+    state.pushBusy = true;
+    try {
+      var sub = await getPushSubscription();
+      if (sub) {
+        var endpoint = sub.endpoint;
+        try { await api.pushUnsubscribe(endpoint, ''); } catch (err) { /* vẫn huỷ cục bộ */ }
+        try { await sub.unsubscribe(); } catch (err2) { /* bỏ qua */ }
+      }
+      state.pushSubscribed = false;
+      toast('Đã tắt thông báo trên thiết bị này');
+    } catch (err) {
+      fail(err);
+    } finally {
+      state.pushBusy = false;
+      paintPushCard();
+    }
+  }
+
+  async function testPush() {
+    if (state.pushBusy) return;
+    state.pushBusy = true;
+    try {
+      var res = await api.pushTest();
+      toast('Đã gửi thông báo thử' + (res && res.devices > 1 ? ' tới ' + res.devices + ' thiết bị' : ''));
+    } catch (err) {
+      fail(err);
+    } finally {
+      state.pushBusy = false;
+    }
+  }
+
+  function syncPushOnOpen() {
+    if (state.childMode || !pushSupported()) return;
+    try { if (Notification.permission !== 'granted') return; } catch (err) { return; }
+    getPushSubscription().then(function (sub) {
+      if (!sub) return null;
+      var json = subscriptionToJson(sub);
+      if (!json) return null;
+      return api.pushSubscribe(json, pushDeviceLabel());
+    }).catch(function () { /* im lặng */ });
+  }
+
   function openAccount() {
     var body = $('#accountBody');
     if (!body) return;
@@ -5353,8 +5587,11 @@ import * as api from './api.js';
       '<button class="btn btn--primary btn--block" type="button" data-act="save-name">' + icon('check', 17) + 'Lưu thay đổi</button>' +
       '<p class="block-label" style="margin-top:22px">Thành viên sổ</p>' +
       '<div style="display:flex;flex-direction:column;gap:12px">' + rows + '</div>' +
+      '<p class="block-label" style="margin-top:22px">Thông báo</p>' +
+      '<div id="pushCard" style="margin-top:8px"><p class="card-sub">Đang kiểm tra thông báo…</p></div>' +
       '<button class="btn btn--danger btn--block" type="button" data-act="logout" style="margin-top:20px">' + icon('logout', 17) + 'Đăng xuất</button>';
     openDialog($('#accountSheet'), '#accName');
+    loadPushInfo();
   }
 
   function newId() {
@@ -6446,6 +6683,7 @@ import * as api from './api.js';
       persistSnapshot();
       startVersionWatch();
       restoreApprovalQueue();
+      syncPushOnOpen();
     } catch (err) {
       if (err && err.code === 'auth') {
         stopSession();
@@ -7158,6 +7396,9 @@ import * as api from './api.js';
           syncLoanInterestNotice();
           break;
         case 'open-account': openAccount(); break;
+        case 'push-on': enablePush(); break;
+        case 'push-off': disablePush(); break;
+        case 'push-test': testPush(); break;
         case 'open-avatar-picker': openAvatarPicker(); break;
         case 'avatar-retry': openAvatarPicker(); break;
         case 'avatar-group':
@@ -7510,6 +7751,12 @@ import * as api from './api.js';
   function init() {
     bindEvents();
     bindAvatarSearch();
+    ensureSwRegistration();
+    window.addEventListener('hashchange', function () {
+      if (!state.loggedIn) return;
+      var hashView = (location.hash || '').replace('#', '');
+      if (hashView && hashView !== state.view) go(hashView);
+    });
 
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && state.loggedIn) checkForChanges(false);
