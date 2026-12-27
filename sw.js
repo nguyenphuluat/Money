@@ -1,9 +1,9 @@
 /* Sổ Chi Tiêu Gia Đình — service worker cho PWA */
-var CACHE = 'sochitieu-v20261227082615';
+var CACHE = 'sochitieu-v20261227083355';
 var SHELL = [
   './index.html',
-  './assets/app.min.css?v=20261227082615',
-  './assets/app.min.js?v=20261227082615',
+  './assets/app.min.css?v=20261227083355',
+  './assets/app.min.js?v=20261227083355',
   './assets/favicon.svg',
   './assets/icon-192.png',
   './assets/badge-96.png',
@@ -77,6 +77,14 @@ self.addEventListener('fetch', function (event) {
       });
     })
   );
+});
+
+// Trả lời trang phiên bản cache hiện tại để trang biết SW mới đã kích hoạt chưa.
+self.addEventListener('message', function (event) {
+  var data = event.data || {};
+  if (data.type === 'sw-version' && event.ports && event.ports[0]) {
+    event.ports[0].postMessage({ version: CACHE });
+  }
 });
 
 // Web Push: nhận thông báo kể cả khi app đã đóng (Android Chrome / iPhone PWA).

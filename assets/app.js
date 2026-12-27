@@ -5377,9 +5377,63 @@ import * as api from './api.js';
 
   function ensureSwRegistration() {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return Promise.resolve(null);
-    return navigator.serviceWorker.register('./sw.js', { scope: './' }).then(function () {
+    return navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).then(function () {
       return navigator.serviceWorker.ready;
     }).catch(function () { return null; });
+  }
+
+  // Hỏi service worker đang điều khiển trang phiên bản của nó (SW cũ không trả lời -> '').
+  function swVersion(timeoutMs) {
+    return new Promise(function (resolve) {
+      try {
+        var ctrl = navigator.serviceWorker && navigator.serviceWorker.controller;
+        if (!ctrl) { resolve(''); return; }
+        var ch = new MessageChannel();
+        var done = false;
+        var finish = function (v) { if (done) return; done = true; resolve(v || ''); };
+        ch.port1.onmessage = function (ev) { finish(ev && ev.data && ev.data.version); };
+        ctrl.postMessage({ type: 'sw-version' }, [ch.port2]);
+        setTimeout(function () { finish(''); }, timeoutMs || 800);
+      } catch (err) { resolve(''); }
+    });
+  }
+
+  // Buộc kiểm tra bản sw.js mới (gọi khi app quay lại foreground) để bản sửa thông báo có hiệu lực ngay.
+  function refreshSw() {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return Promise.resolve(null);
+    return navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (!reg) return ensureSwRegistration();
+      return Promise.resolve(reg.update ? reg.update().catch(function () { return null; }) : null).then(function () { return reg; });
+    }).catch(function () { return null; });
+  }
+
+  // Chờ service worker mới (có phản hồi phiên bản) kích hoạt trước khi gửi thử, tránh SW cũ hiển thị icon cũ.
+  function ensureSwFresh() {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return Promise.resolve('');
+    return ensureSwRegistration().then(function (reg) {
+      return swVersion(600).then(function (v) {
+        if (v) return v;
+        try { if (reg && reg.update) reg.update().catch(function () {}); } catch (err) {}
+        return new Promise(function (resolve) {
+          var finished = false;
+          var finish = function (v) { if (finished) return; finished = true; clearInterval(timer); resolve(v || ''); };
+          var timer = null;
+          var tries = 0;
+          timer = setInterval(function () {
+            tries += 1;
+            swVersion(250).then(function (cur) {
+              if (cur) finish(cur);
+              else if (tries >= 20) finish('');
+            });
+          }, 250);
+          try {
+            navigator.serviceWorker.addEventListener('controllerchange', function () {
+              setTimeout(function () { swVersion(500).then(finish); }, 120);
+            }, { once: true });
+          } catch (err2) {}
+        });
+      });
+    }).catch(function () { return ''; });
   }
 
   function getPushSubscription() {
@@ -5460,7 +5514,10 @@ import * as api from './api.js';
         url: location.href
       };
       if (extra) Object.keys(extra).forEach(function (k) { data[k] = extra[k]; });
-      api.pushDiag(data).catch(function () { /* chẩn đoán không chặn UI */ });
+      swVersion(300).then(function (v) {
+        if (v) data.swv = v;
+        return api.pushDiag(data);
+      }).catch(function () { /* chẩn đoán không chặn UI */ });
     } catch (err) { /* bỏ qua */ }
   }
 
@@ -5658,6 +5715,7 @@ import * as api from './api.js';
       }
       var got = await subscribeThisDevice();
       await showLocalPushReady(got.reg);
+      await ensureSwFresh();
       var testInfo = null;
       try { testInfo = await api.pushTest(); }
       catch (errT) { state.pushError = 'Đã đăng ký nhưng chưa gửi thử được: ' + pushErrText(errT); }
@@ -5701,6 +5759,7 @@ import * as api from './api.js';
     if (state.pushBusy) return;
     state.pushBusy = true;
     try {
+      await ensureSwFresh();
       var res = await api.pushTest();
       state.pushError = '';
       toast('Đã gửi thông báo thử' + (res && res.devices > 1 ? ' tới ' + res.devices + ' thiết bị' : ''));
@@ -7958,6 +8017,7 @@ import * as api from './api.js';
 
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && state.loggedIn) checkForChanges(false);
+      if (document.visibilityState === 'visible' && pushSupported()) refreshSw();
     });
 
     window.addEventListener('focus', function () {
