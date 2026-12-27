@@ -988,6 +988,13 @@ dialog.sheet[open]::backdrop { animation: backdrop-in .2s var(--ease); }
 .account-text { min-width: 0; }
 .account-name, .account-mail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* ===== Web Push ===== */
+.push-guide { display: grid; gap: 8px; }
+.push-guide-title { display: flex; align-items: center; gap: 8px; font-size: var(--text-body); font-weight: 600; color: var(--ink); }
+.push-guide-title .od-icon { flex: none; color: var(--teal); }
+.push-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: var(--text-control); line-height: 1.5; color: var(--ink-2); }
+.push-steps li::marker { color: var(--teal); font-weight: 600; }
+
 /* ===== Row action menu ===== */
 .menu-list { gap: 4px; }
 .menu-row {

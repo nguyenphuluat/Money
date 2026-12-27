@@ -3730,8 +3730,12 @@ import * as api from './api.js';
       { id: 'children', label: 'Con', icon: 'child', sub: 'Hạn mức và yêu cầu của con' },
       { id: 'report', label: 'Báo cáo', icon: 'report', sub: 'Dòng tiền và tài sản' },
     ];
+    if (!state.childMode) {
+      items.push({ id: 'notify', act: 'open-notify', label: 'Thông báo', icon: 'bell', sub: 'Bật thông báo khi đã đóng app' });
+    }
     var body = '<div class="menu-list">' + items.map(function (item) {
-      return '<button class="menu-row" type="button" data-act="nav" data-view="' + item.id + '">' +
+      return '<button class="menu-row" type="button" ' +
+        (item.act ? 'data-act="' + item.act + '"' : 'data-act="nav" data-view="' + item.id + '"') + '>' +
         icon(item.icon, 20) + '<span class="menu-row-main"><b>' + item.label + '</b><small>' + item.sub + '</small></span>' + icon('chevron', 17) + '</button>';
     }).join('') + '</div>';
     state.featureType = 'more';
@@ -5409,6 +5413,16 @@ import * as api from './api.js';
     return null;
   }
 
+  function pushIosTooOld() {
+    var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    var m = /OS (\d+)[_.](\d+)/.exec(ua);
+    if (!m) return '';
+    var major = Number(m[1]);
+    var minor = Number(m[2]);
+    if (major < 16 || (major === 16 && minor < 4)) return major + '.' + minor;
+    return '';
+  }
+
   function pushCardHtml() {
     var info = state.pushInfo;
     var ios = pushIos();
@@ -5416,7 +5430,18 @@ import * as api from './api.js';
     var supported = pushSupported();
     var perm = ('Notification' in window) ? Notification.permission : 'unsupported';
     if (ios && !standalone) {
-      return '<div class="form-note">' + icon('info', 16) + '<span>Trên iPhone/iPad, thông báo chỉ hoạt động sau khi <b>Thêm vào Màn hình chính</b>: mở Safari → nút Chia sẻ → “Thêm vào Màn hình chính”, rồi mở app từ biểu tượng và bật thông báo tại đây.</span></div>';
+      var oldIos = pushIosTooOld();
+      return '<div class="push-guide">' +
+        '<p class="push-guide-title">' + icon('bell', 17) + '<span>Bật thông báo trên iPhone/iPad</span></p>' +
+        '<p class="card-sub">Thông báo khi đã đóng app chỉ hoạt động khi app được <b>Thêm vào Màn hình chính</b> (iOS 16.4 trở lên). Mở trong tab Safari sẽ không nhận được thông báo.</p>' +
+        (oldIos ? '<p class="req-note is-bad">' + icon('alert', 15) + '<span>Thiết bị đang dùng iOS ' + esc(oldIos) + '. Cần iOS 16.4 trở lên để bật thông báo.</span></p>' : '') +
+        '<ol class="push-steps">' +
+        '<li>Mở trang này bằng <b>Safari</b> (nếu đang mở trong Zalo/Facebook, chạm ••• rồi chọn “Mở trong Safari”).</li>' +
+        '<li>Chạm nút <b>Chia sẻ</b> (ô vuông có mũi tên hướng lên) trên thanh dưới.</li>' +
+        '<li>Chọn <b>Thêm vào Màn hình chính</b> → <b>Thêm</b>.</li>' +
+        '<li>Thoát Safari, mở app từ biểu tượng <b>Sổ Chi Tiêu</b> vừa thêm.</li>' +
+        '<li>Vào <b>Thêm → Thông báo</b> (hoặc <b>Tài khoản</b>), chạm <b>Bật thông báo trên thiết bị này</b> rồi chọn <b>Cho phép</b>.</li>' +
+        '</ol></div>';
     }
     if (!supported) {
       return '<p class="card-sub">Trình duyệt này chưa hỗ trợ thông báo đẩy. Hãy dùng Chrome (Android/máy tính) hoặc đã thêm app vào Màn hình chính trên iPhone (iOS 16.4 trở lên).</p>';
@@ -5438,8 +5463,24 @@ import * as api from './api.js';
   }
 
   function paintPushCard() {
-    var el = $('#pushCard');
-    if (el) el.innerHTML = pushCardHtml();
+    var els = document.querySelectorAll('[data-push-card]');
+    var html = pushCardHtml();
+    for (var i = 0; i < els.length; i++) els[i].innerHTML = html;
+  }
+
+  function openNotify() {
+    var body = $('#notifyBody');
+    if (!body) return;
+    closeDialog($('#moreSheet'));
+    closeDialog($('#accountSheet'));
+    if (state.childMode) {
+      body.innerHTML = '<div class="form-note">' + icon('lock', 16) + '<span>Tài khoản con không nhận thông báo đẩy. Hãy đăng nhập bằng tài khoản bố mẹ để bật thông báo trên thiết bị này.</span></div>';
+      openDialog($('#notifySheet'), '#notifyBody [data-close]');
+      return;
+    }
+    body.innerHTML = '<div data-push-card><p class="card-sub">Đang kiểm tra thông báo…</p></div>';
+    openDialog($('#notifySheet'), '#notifyBody .btn');
+    loadPushInfo();
   }
 
   function loadPushInfo() {
@@ -5590,6 +5631,8 @@ import * as api from './api.js';
       '<div class="account-text"><p class="account-name">' + esc(me.name || 'Thành viên') + '</p>' +
       '<p class="account-mail">' + esc(me.email || '') + '</p></div></div>' +
       '<button class="btn btn--secondary btn--block" type="button" data-act="open-avatar-picker">' + icon('user', 17) + 'Đổi ảnh đại diện</button>' +
+      '<div><p class="block-label" style="margin-bottom:8px">Thông báo</p>' +
+      '<div data-push-card><p class="card-sub">Đang kiểm tra thông báo…</p></div></div>' +
       '<div class="field"><label for="accName">Tên hiển thị</label>' +
       '<input class="input" id="accName" value="' + esc(me.name || '') + '" maxlength="24" autocomplete="off"></div>' +
       '<div class="field"><label for="accRole">Vai trò <span class="opt">(không bắt buộc)</span></label>' +
@@ -5599,8 +5642,6 @@ import * as api from './api.js';
       '<button class="btn btn--primary btn--block" type="button" data-act="save-name">' + icon('check', 17) + 'Lưu thay đổi</button>' +
       '<p class="block-label" style="margin-top:22px">Thành viên sổ</p>' +
       '<div style="display:flex;flex-direction:column;gap:12px">' + rows + '</div>' +
-      '<p class="block-label" style="margin-top:22px">Thông báo</p>' +
-      '<div id="pushCard" style="margin-top:8px"><p class="card-sub">Đang kiểm tra thông báo…</p></div>' +
       '<button class="btn btn--danger btn--block" type="button" data-act="logout" style="margin-top:20px">' + icon('logout', 17) + 'Đăng xuất</button>';
     openDialog($('#accountSheet'), '#accName');
     loadPushInfo();
@@ -7408,6 +7449,7 @@ import * as api from './api.js';
           syncLoanInterestNotice();
           break;
         case 'open-account': openAccount(); break;
+        case 'open-notify': openNotify(); break;
         case 'push-on': enablePush(); break;
         case 'push-off': disablePush(); break;
         case 'push-test': testPush(); break;

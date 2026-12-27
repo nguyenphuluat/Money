@@ -17,9 +17,9 @@
 <link rel="preconnect" href="https://sochitieu.ongluatlangvang.workers.dev" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="modulepreload" href="assets/app.min.js?v=20261226130422">
+  <link rel="modulepreload" href="assets/app.min.js?v=20261227080001">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&amp;display=swap">
-  <link rel="stylesheet" href="assets/app.min.css?v=20261226130422">
+  <link rel="stylesheet" href="assets/app.min.css?v=20261227080001">
 </head>
 <body>
 
@@ -532,6 +532,21 @@
     <div class="sheet-body" id="accountBody"></div>
   </dialog>
 
+  <!-- ===== Thông báo ===== -->
+  <dialog class="sheet" id="notifySheet" aria-labelledby="notifyTitle">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div>
+        <h2 id="notifyTitle">Thông báo</h2>
+        <p class="sheet-sub" id="notifySub">Nhận thông báo khi đã đóng app (Web Push).</p>
+      </div>
+      <button class="btn-icon" type="button" data-close aria-label="Đóng">
+        <svg class="od-icon" style="--od-icon-size:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="notifyBody"></div>
+  </dialog>
+
   <!-- ===== Chọn ảnh đại diện ===== -->
   <dialog class="sheet" id="avatarSheet" aria-labelledby="avatarTitle">
     <div class="sheet-grip" aria-hidden="true"></div>
@@ -714,6 +729,6 @@
   <noscript>
     <p style="padding:24px;font-family:sans-serif">Trang này cần JavaScript để chạy prototype. Hãy mở bằng trình duyệt có bật JavaScript.</p>
   </noscript>
-<script type="module" src="assets/app.min.js?v=20261226130422"></script>
+<script type="module" src="assets/app.min.js?v=20261227080001"></script>
 </body>
 </html>
