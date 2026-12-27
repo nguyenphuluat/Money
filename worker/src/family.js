@@ -1170,8 +1170,8 @@ export class FamilyDB {
     if (!(Number(have.n) > 0)) return;
     const payload = JSON.stringify({
       to: targets,
-      title: String(message.title || 'Sổ Chi Tiêu Gia Đình').slice(0, 120),
-      body: String(message.body || '').slice(0, 400),
+      title: String(message.title || '💸 Sổ Chi Tiêu Gia Đình').replace(/\s+/g, ' ').trim().slice(0, 90),
+      body: String(message.body || '').replace(/\s+/g, ' ').trim().slice(0, 240),
       tag: String(message.tag || '').slice(0, 80),
       url: String(message.url || '#overview').slice(0, 120)
     });
@@ -1279,10 +1279,10 @@ export class FamilyDB {
       if (diff === null) continue;
       let stage = '';
       let title = '';
-      if (diff === 3) { stage = 't3'; title = 'Khoản vay sắp đến hạn'; }
-      else if (diff === 1) { stage = 't1'; title = 'Khoản vay đến hạn ngày mai'; }
-      else if (diff === 0) { stage = 'due'; title = 'Hôm nay đến hạn khoản vay'; }
-      else if (diff < 0) { stage = 'overdue'; title = 'Khoản vay quá hạn'; }
+      if (diff === 3) { stage = 't3'; title = '📅 Khoản vay sắp đến hạn'; }
+      else if (diff === 1) { stage = 't1'; title = '📅 Khoản vay đến hạn ngày mai'; }
+      else if (diff === 0) { stage = 'due'; title = '⏰ Hôm nay đến hạn khoản vay'; }
+      else if (diff < 0) { stage = 'overdue'; title = '⚠️ Khoản vay quá hạn'; }
       else continue;
       const markKey = 'loan|' + String(l.id) + '|' + due + '|' + stage;
       if (!mark(markKey)) continue;
@@ -1348,14 +1348,14 @@ export class FamilyDB {
             let body = info.label + ':';
             if (info.closedNow > 0.5) body += ' phát sinh kỳ này ' + formatPushMoney(info.closedNow);
             if (info.billed > 0.5) body += (info.closedNow > 0.5 ? ' · ' : ' ') + 'tổng chưa trả ' + formatPushMoney(info.billed);
-            send('Sao kê thẻ đã chốt', body, 'card-close-' + info.id + '-' + today, '#cards');
+            send('💳 Sao kê thẻ đã chốt', body, 'card-close-' + info.id + '-' + today, '#cards');
           }
         }
         if (info.dueDay > 0 && info.billed > 0.5) {
           if (todayDay === info.dueDay) {
             const key = 'carddue|' + info.id + '|' + today.slice(0, 7) + '|due';
             if (mark(key)) {
-              send('Hôm nay đến hạn trả thẻ',
+              send('⏰ Hôm nay đến hạn trả thẻ',
                 info.label + ': còn ' + formatPushMoney(info.billed) + ' · hạn ' + formatPushDay(today),
                 'card-due-' + info.id + '-' + today.slice(0, 7), '#cards');
             }
@@ -1363,7 +1363,7 @@ export class FamilyDB {
             const dueYmd = tomorrow;
             const key = 'carddue|' + info.id + '|' + dueYmd.slice(0, 7) + '|t1';
             if (mark(key)) {
-              send('Ngày mai đến hạn trả thẻ',
+              send('📅 Ngày mai đến hạn trả thẻ',
                 info.label + ': còn ' + formatPushMoney(info.billed) + ' · hạn ' + formatPushDay(dueYmd),
                 'card-due-soon-' + info.id + '-' + dueYmd.slice(0, 7), '#cards');
             }
@@ -1389,7 +1389,7 @@ export class FamilyDB {
           const realIn = Number(rep.realIn) || 0;
           const spend = Number(rep.spend) || 0;
           const parts = prevMonth.split('-');
-          send('Tổng kết tháng ' + parts[1] + '/' + parts[0],
+          send('📊 Tổng kết tháng ' + parts[1] + '/' + parts[0],
             'Thu ' + formatPushMoney(realIn) + ' · Chi ' + formatPushMoney(spend) +
               ' · Chênh lệch ' + formatPushMoney(realIn - spend),
             'month-summary-' + prevMonth, '#report');

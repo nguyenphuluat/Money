@@ -1,10 +1,12 @@
 /* Sổ Chi Tiêu Gia Đình — service worker cho PWA */
-var CACHE = 'sochitieu-v20261227081932';
+var CACHE = 'sochitieu-v20261227082615';
 var SHELL = [
   './index.html',
-  './assets/app.min.css?v=20261227081932',
-  './assets/app.min.js?v=20261227081932',
+  './assets/app.min.css?v=20261227082615',
+  './assets/app.min.js?v=20261227082615',
   './assets/favicon.svg',
+  './assets/icon-192.png',
+  './assets/badge-96.png',
   './manifest.json'
 ];
 
@@ -88,10 +90,15 @@ self.addEventListener('push', function (event) {
   var title = data.title || 'Sổ Chi Tiêu Gia Đình';
   var options = {
     body: data.body || '',
+    lang: 'vi',
+    dir: 'ltr',
     tag: data.tag || 'sochitieu',
     renotify: !!data.tag,
-    icon: './assets/icon-192.png',
-    badge: './assets/icon-192.png',
+    icon: new URL('./assets/icon-192.png', self.location.href).href,
+    badge: new URL('./assets/badge-96.png', self.location.href).href,
+    vibrate: [80, 40, 80],
+    silent: false,
+    requireInteraction: false,
     data: { url: data.url || './#overview' }
   };
   event.waitUntil(self.registration.showNotification(title, options));

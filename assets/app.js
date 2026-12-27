@@ -5549,10 +5549,12 @@ import * as api from './api.js';
 
   function showLocalPushReady(reg) {
     if (!reg || typeof reg.showNotification !== 'function') return Promise.resolve();
-    return reg.showNotification('Đã bật thông báo', {
+    return reg.showNotification('🔔 Đã bật thông báo', {
       body: 'Sổ Chi Tiêu Gia Đình sẽ gửi thông báo tới thiết bị này kể cả khi đã đóng app.',
-      icon: './assets/icon-192.png',
-      badge: './assets/icon-192.png',
+      icon: new URL('./assets/icon-192.png', location.href).href,
+      badge: new URL('./assets/badge-96.png', location.href).href,
+      lang: 'vi',
+      dir: 'ltr',
       tag: 'push-ready'
     }).catch(function () { /* trình duyệt có thể chặn hiển thị ngay */ });
   }
