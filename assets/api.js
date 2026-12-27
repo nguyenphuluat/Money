@@ -698,3 +698,7 @@ export function pushUnsubscribe(endpoint, id) {
 export function pushTest() {
   return post('pushTest', {});
 }
+
+export function pushDiag(data) {
+  return post('pushDiag', { data: data || {} });
+}

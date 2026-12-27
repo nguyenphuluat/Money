@@ -64,6 +64,8 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS push_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)',
   // Đánh dấu đã gửi nhắc hạn để alarm hằng ngày không gửi trùng (bảng nội bộ, không export).
   'CREATE TABLE IF NOT EXISTS push_marks (k TEXT PRIMARY KEY, created INTEGER NOT NULL)',
+  // Nhật ký chẩn đoán thông báo đẩy (nội bộ, không export): đăng ký/gửi lỗi + trạng thái máy.
+  'CREATE TABLE IF NOT EXISTS push_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT, member_id TEXT, sub_id TEXT, status INTEGER, message TEXT)',
   // Revs của từng tab là dữ liệu có thể truy vấn -> bảng SQL, không lưu JSON.
   'CREATE TABLE IF NOT EXISTS tab_revs (tab TEXT PRIMARY KEY, rev INTEGER NOT NULL DEFAULT 0)'
 ];
@@ -232,6 +234,7 @@ export class FamilyDB {
       pushSave: function (memberId, sub, label) { return self.pushSave(memberId, sub, label); },
       pushRemove: function (memberId, id, endpoint) { return self.pushRemove(memberId, id, endpoint); },
       pushList: function (memberId) { return self.pushList(memberId); },
+      pushLog: function (kind, memberId, subId, status, message) { self.pushLog(kind, memberId, subId, status, message); },
       mailQuota: function () { return 100; },
       mailConfigured: function () { return self.mailConfigured(); },
       log: function (message) { console.log(String(message)); },
@@ -1091,9 +1094,23 @@ export class FamilyDB {
 
   /* ------------------------------ web push ----------------------------- */
 
+  pushLog(kind, memberId, subId, status, message) {
+    try {
+      this.sql.exec('INSERT INTO push_log (at, kind, member_id, sub_id, status, message) VALUES (?, ?, ?, ?, ?, ?)',
+        Date.now(), String(kind || ''), String(memberId || ''), String(subId || ''), Number(status) || 0, String(message || '').slice(0, 1200));
+      this.sql.exec('DELETE FROM push_log WHERE id < (SELECT MAX(id) - 300 FROM push_log)');
+    } catch (err) { /* nhật ký chẩn đoán không được làm hỏng luồng chính */ }
+  }
+
   pushSave(memberId, sub, label) {
-    if (!pushConfigured(this.env)) throw new Error('Thông báo đẩy chưa được cấu hình trên máy chủ.');
-    if (!validPushSubscription(sub)) throw new Error('Thông tin đăng ký thông báo không hợp lệ.');
+    if (!pushConfigured(this.env)) {
+      this.pushLog('save-error', memberId, '', 0, 'not-configured');
+      throw new Error('Thông báo đẩy chưa được cấu hình trên máy chủ.');
+    }
+    if (!validPushSubscription(sub)) {
+      this.pushLog('save-error', memberId, '', 0, JSON.stringify(sub || null).slice(0, 600));
+      throw new Error('Thông tin đăng ký thông báo không hợp lệ.');
+    }
     const endpoint = String(sub.endpoint);
     const p256dh = String(sub.keys.p256dh);
     const auth = String(sub.keys.auth);
@@ -1111,6 +1128,7 @@ export class FamilyDB {
         id, String(memberId), endpoint, p256dh, auth, safeLabel, now, now);
     }
     const row = this.sql.exec('SELECT id, label, created_at, updated_at FROM push_subs WHERE id = ?', id).toArray()[0] || {};
+    this.pushLog('save', memberId, id, 0, safeLabel + ' | ' + String(sub.endpoint || '').slice(0, 80));
     return {
       id: String(row.id || id),
       label: String(row.label || ''),
@@ -1127,6 +1145,7 @@ export class FamilyDB {
     else return { removed: 0 };
     const had = this.sql.exec('SELECT COUNT(*) AS n FROM push_subs WHERE ' + where, ...params).toArray()[0] || {};
     this.sql.exec('DELETE FROM push_subs WHERE ' + where, ...params);
+    this.pushLog('remove', memberId, id || '', 0, endpoint ? 'by-endpoint' : 'by-id');
     return { removed: Number(had.n) || 0 };
   }
 
@@ -1189,16 +1208,21 @@ export class FamilyDB {
             { title: msg.title || 'Sổ Chi Tiêu Gia Đình', body: msg.body || '', tag: msg.tag || '', url: msg.url || '#overview' },
             this.env
           );
-          if (res.ok) anyOk = true;
-          else if (res.gone) {
+          if (res.ok) {
+            anyOk = true;
+            this.pushLog('sent', String(sub.member_id || ''), String(sub.id || ''), res.status, msg.title || '');
+          } else if (res.gone) {
             this.sql.exec('DELETE FROM push_subs WHERE id = ?', sub.id);
+            this.pushLog('gone', String(sub.member_id || ''), String(sub.id || ''), res.status, msg.title || '');
             console.log('[push] đã gỡ đăng ký hết hạn: ' + sub.id);
           } else {
             retryable = true;
+            this.pushLog('send-error', String(sub.member_id || ''), String(sub.id || ''), res.status, msg.title || '');
             console.log('[push] gửi lỗi HTTP ' + res.status + ' tới ' + sub.id);
           }
         } catch (err) {
           retryable = true;
+          this.pushLog('send-error', String(sub.member_id || ''), String(sub.id || ''), 0, String(err && err.message || err));
           console.log('[push] lỗi gửi: ' + String(err && err.message || err));
         }
       }
@@ -2148,6 +2172,7 @@ export class FamilyDB {
       if (url.searchParams.get('clear') === '1') {
         this.sql.exec('DELETE FROM push_outbox');
         this.sql.exec('DELETE FROM push_marks');
+        this.sql.exec('DELETE FROM push_log');
         return jsonResponse({ ok: true, cleared: true });
       }
       if (url.searchParams.get('reminders') === '1') {
@@ -2162,7 +2187,9 @@ export class FamilyDB {
         .map(function (r) { return { id: String(r.id), memberId: String(r.member_id), label: String(r.label || ''), createdAt: Number(r.created_at) || 0, updatedAt: Number(r.updated_at) || 0, endpoint: String(r.endpoint) }; });
       const outbox = this.sql.exec('SELECT id, payload, created, tries FROM push_outbox ORDER BY id DESC LIMIT 50').toArray()
         .map(function (r) { return { id: Number(r.id), payload: JSON.parse(r.payload), created: Number(r.created) || 0, tries: Number(r.tries) || 0 }; });
-      return jsonResponse({ ok: true, configured: pushConfigured(this.env), publicKey: String((this.env && this.env.VAPID_PUBLIC_KEY) || ''), subscriptions: subscriptions, outbox: outbox });
+      const log = this.sql.exec('SELECT id, at, kind, member_id, sub_id, status, message FROM push_log ORDER BY id DESC LIMIT 60').toArray()
+        .map(function (r) { return { id: Number(r.id), at: Number(r.at) || 0, kind: String(r.kind || ''), memberId: String(r.member_id || ''), subId: String(r.sub_id || ''), status: Number(r.status) || 0, message: String(r.message || '') }; });
+      return jsonResponse({ ok: true, configured: pushConfigured(this.env), publicKey: String((this.env && this.env.VAPID_PUBLIC_KEY) || ''), subscriptions: subscriptions, outbox: outbox, log: log });
     }
 
     let body;

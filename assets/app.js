@@ -403,7 +403,9 @@ import * as api from './api.js';
     pushInfo: null,
     pushSubscribed: false,
     pushLoading: false,
-    pushBusy: false
+    pushBusy: false,
+    pushError: '',
+    pushDiag: null
   };
 
 
@@ -5423,12 +5425,61 @@ import * as api from './api.js';
     return '';
   }
 
+  function pushErrText(err) {
+    if (!err) return 'Lỗi không xác định';
+    var msg = err.message || String(err);
+    if (err.name && msg.indexOf(err.name) === -1) msg = err.name + ': ' + msg;
+    return msg;
+  }
+
+  function pushPermNow() {
+    try { return ('Notification' in window) ? Notification.permission : 'unsupported'; }
+    catch (err) { return 'unsupported'; }
+  }
+
+  function pushSwActive() {
+    try { return !!(navigator.serviceWorker && navigator.serviceWorker.controller); }
+    catch (err) { return false; }
+  }
+
+  function reportPushDiag(extra) {
+    if (state.childMode) return;
+    try {
+      var data = {
+        ua: navigator.userAgent || '',
+        platform: navigator.platform || '',
+        touch: navigator.maxTouchPoints || 0,
+        ios: pushIos(),
+        standalone: pushIsStandalone(),
+        perm: pushPermNow(),
+        sw: pushSwActive(),
+        supported: pushSupported(),
+        sub: !!state.pushSubscribed,
+        error: state.pushError || '',
+        devices: state.pushInfo && state.pushInfo.devices ? state.pushInfo.devices.length : -1,
+        url: location.href
+      };
+      if (extra) Object.keys(extra).forEach(function (k) { data[k] = extra[k]; });
+      api.pushDiag(data).catch(function () { /* chẩn đoán không chặn UI */ });
+    } catch (err) { /* bỏ qua */ }
+  }
+
+  function pushDiagLine(perm) {
+    var d = state.pushDiag;
+    if (!d) return '';
+    var permText = d.perm === 'granted' ? 'đã cho phép' : (d.perm === 'denied' ? 'bị chặn' : (d.perm === 'default' ? 'chưa hỏi' : 'không hỗ trợ'));
+    var swText = d.sw ? 'đang chạy' : 'chưa sẵn sàng';
+    return '<p class="card-sub" style="margin-top:8px">Trạng thái máy này: quyền thông báo ' + permText +
+      ' · service worker ' + swText + ' · đăng ký ' + (d.sub ? 'đã lưu' : 'chưa có') +
+      ' · thiết bị trên máy chủ ' + (state.pushInfo && state.pushInfo.devices ? state.pushInfo.devices.length : 0) + '.</p>';
+  }
+
   function pushCardHtml() {
     var info = state.pushInfo;
     var ios = pushIos();
     var standalone = pushIsStandalone();
     var supported = pushSupported();
-    var perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+    var perm = pushPermNow();
     if (ios && !standalone) {
       var oldIos = pushIosTooOld();
       return '<div class="push-guide">' +
@@ -5446,7 +5497,11 @@ import * as api from './api.js';
     if (!supported) {
       return '<p class="card-sub">Trình duyệt này chưa hỗ trợ thông báo đẩy. Hãy dùng Chrome (Android/máy tính) hoặc đã thêm app vào Màn hình chính trên iPhone (iOS 16.4 trở lên).</p>';
     }
-    if (!info) return '<p class="card-sub">Đang kiểm tra thông báo…</p>';
+    if (!info) {
+      return '<p class="card-sub">' + (state.pushLoading ? 'Đang kiểm tra thông báo…' : 'Chưa lấy được trạng thái thông báo từ máy chủ.') + '</p>' +
+        (state.pushError ? '<p class="req-note is-bad">' + icon('alert', 15) + '<span>Lỗi: ' + esc(state.pushError) + '</span></p>' : '') +
+        '<button class="btn btn--ghost btn--block" type="button" data-act="push-refresh" style="margin-top:8px">Thử lại</button>';
+    }
     if (!info.configured) return '<p class="card-sub">Máy chủ chưa cấu hình thông báo đẩy.</p>';
     if (perm === 'denied') {
       return '<div class="form-note is-bad">' + icon('alert', 16) + '<span>Thông báo đang bị chặn cho trang này. Hãy mở cài đặt trình duyệt/điện thoại → Thông báo → cho phép cho Sổ Chi Tiêu Gia Đình.</span></div>';
@@ -5454,12 +5509,21 @@ import * as api from './api.js';
     if (state.pushSubscribed) {
       return '<div class="form-note">' + icon('check', 16) + '<span>Đang bật thông báo trên thiết bị này. Bạn sẽ nhận thông báo kể cả khi đã đóng app.</span></div>' +
         '<p class="card-sub">Thiết bị: ' + esc(pushDeviceLabel()) + '</p>' +
+        (state.pushError ? '<p class="req-note is-bad">' + icon('alert', 15) + '<span>' + esc(state.pushError) + '</span></p>' : '') +
         '<button class="btn btn--secondary btn--block" type="button" data-act="push-test" style="margin-top:10px">' + icon('bell', 17) + 'Gửi thông báo thử</button>' +
-        '<button class="btn btn--ghost btn--block" type="button" data-act="push-off" style="margin-top:8px">' + icon('bellOff', 17) + 'Tắt thông báo trên thiết bị này</button>';
+        '<button class="btn btn--ghost btn--block" type="button" data-act="push-off" style="margin-top:8px">' + icon('bellOff', 17) + 'Tắt thông báo trên thiết bị này</button>' +
+        pushDiagLine(perm);
     }
-    return '<p class="card-sub">Bật để nhận thông báo yêu cầu chi mới, duyệt/từ chối, chi gấp, hoàn tiền, nhắc hạn khoản vay/sao kê thẻ và tổng kết tháng… kể cả khi đã đóng app.</p>' +
-      '<button class="btn btn--primary btn--block" type="button" data-act="push-on" style="margin-top:10px">' + icon('bell', 17) + 'Bật thông báo trên thiết bị này</button>' +
-      (ios ? '<p class="card-sub" style="margin-top:8px">Bạn đang mở từ biểu tượng Màn hình chính nên iPhone hỗ trợ Web Push (iOS 16.4 trở lên).</p>' : '');
+    var grantedNote = perm === 'granted'
+      ? '<div class="form-note is-bad">' + icon('alert', 16) + '<span>Quyền thông báo đã được cấp nhưng thiết bị này <b>chưa đăng ký nhận thông báo</b>. Chạm nút bên dưới để hoàn tất.</span></div>'
+      : '';
+    return grantedNote +
+      '<p class="card-sub">Bật để nhận thông báo yêu cầu chi mới, duyệt/từ chối, chi gấp, hoàn tiền, nhắc hạn khoản vay/sao kê thẻ và tổng kết tháng… kể cả khi đã đóng app.</p>' +
+      (state.pushError ? '<p class="req-note is-bad">' + icon('alert', 15) + '<span>Lỗi: ' + esc(state.pushError) + '</span></p>' : '') +
+      '<button class="btn btn--primary btn--block" type="button" data-act="push-on" style="margin-top:10px">' + icon('bell', 17) + (perm === 'granted' ? 'Bật lại thông báo trên thiết bị này' : 'Bật thông báo trên thiết bị này') + '</button>' +
+      '<button class="btn btn--ghost btn--block" type="button" data-act="push-refresh" style="margin-top:8px">Kiểm tra lại trạng thái</button>' +
+      (ios ? '<p class="card-sub" style="margin-top:8px">Bạn đang mở từ biểu tượng Màn hình chính nên iPhone hỗ trợ Web Push (iOS 16.4 trở lên).</p>' : '') +
+      pushDiagLine(perm);
   }
 
   function paintPushCard() {
@@ -5483,22 +5547,88 @@ import * as api from './api.js';
     loadPushInfo();
   }
 
+  function showLocalPushReady(reg) {
+    if (!reg || typeof reg.showNotification !== 'function') return Promise.resolve();
+    return reg.showNotification('Đã bật thông báo', {
+      body: 'Sổ Chi Tiêu Gia Đình sẽ gửi thông báo tới thiết bị này kể cả khi đã đóng app.',
+      icon: './assets/icon-192.png',
+      badge: './assets/icon-192.png',
+      tag: 'push-ready'
+    }).catch(function () { /* trình duyệt có thể chặn hiển thị ngay */ });
+  }
+
+  async function subscribeThisDevice() {
+    var info = state.pushInfo;
+    if (!info || !info.configured || !info.publicKey) {
+      info = await api.pushState();
+      state.pushInfo = info;
+    }
+    if (!info || !info.configured || !info.publicKey) throw new Error('Máy chủ chưa cấu hình thông báo đẩy.');
+    var reg = await ensureSwRegistration();
+    if (!reg || !reg.pushManager) throw new Error('Chưa sẵn sàng service worker. Thử lại sau.');
+    var sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: pushUrlBase64ToBytes(info.publicKey)
+      });
+    }
+    var json = subscriptionToJson(sub);
+    if (!json) throw new Error('Không lấy được thông tin đăng ký thông báo.');
+    await api.pushSubscribe(json, pushDeviceLabel());
+    state.pushSubscribed = true;
+    state.pushError = '';
+    return { sub: sub, reg: reg };
+  }
+
   function loadPushInfo() {
     if (state.childMode) return Promise.resolve();
     paintPushCard();
-    if (!pushSupported()) return Promise.resolve();
+    if (!pushSupported()) {
+      reportPushDiag();
+      return Promise.resolve();
+    }
     state.pushLoading = true;
     return Promise.all([
       api.pushState().catch(function () { return null; }),
       getPushSubscription()
-    ]).then(function (out) {
+    ]).then(async function (out) {
       state.pushLoading = false;
       if (out[0] && out[0].ok) state.pushInfo = out[0];
-      state.pushSubscribed = !!out[1];
+      var sub = out[1];
+      var perm = pushPermNow();
+      state.pushSubscribed = false;
+      state.pushError = '';
+      if (sub) {
+        var json = subscriptionToJson(sub);
+        if (!json) {
+          state.pushError = 'Không đọc được khoá đăng ký thông báo từ trình duyệt.';
+        } else {
+          try {
+            await api.pushSubscribe(json, pushDeviceLabel());
+            state.pushSubscribed = true;
+          } catch (err) {
+            state.pushError = 'Chưa lưu được đăng ký lên máy chủ: ' + pushErrText(err);
+          }
+        }
+      } else if (perm === 'granted') {
+        // Đã có quyền nhưng chưa có đăng ký: thử tự tạo lại, không cần chạm nút.
+        try {
+          var got = await subscribeThisDevice();
+          await showLocalPushReady(got.reg);
+        } catch (err) {
+          state.pushError = pushErrText(err);
+        }
+      }
+      state.pushDiag = { perm: pushPermNow(), sw: pushSwActive(), sub: state.pushSubscribed };
       paintPushCard();
-    }).catch(function () {
+      reportPushDiag();
+    }).catch(function (err) {
       state.pushLoading = false;
+      state.pushError = pushErrText(err);
+      state.pushDiag = { perm: pushPermNow(), sw: pushSwActive(), sub: state.pushSubscribed };
       paintPushCard();
+      reportPushDiag();
     });
   }
 
@@ -5509,47 +5639,35 @@ import * as api from './api.js';
       return;
     }
     state.pushBusy = true;
+    state.pushError = '';
     try {
-      var perm = Notification.permission;
+      var perm = pushPermNow();
       if (perm === 'default') {
-        try { perm = await Notification.requestPermission(); } catch (err) { perm = 'denied'; }
+        try { perm = await Notification.requestPermission(); }
+        catch (err) {
+          state.pushError = 'Không xin được quyền thông báo: ' + pushErrText(err);
+          perm = 'denied';
+        }
       }
       if (perm !== 'granted') {
+        state.pushError = state.pushError || 'Bạn cần cho phép thông báo trong trình duyệt để bật.';
         toast('Bạn cần cho phép thông báo trong trình duyệt để bật.', true);
-        paintPushCard();
         return;
       }
-      var info = state.pushInfo;
-      if (!info || !info.configured || !info.publicKey) {
-        info = await api.pushState();
-        state.pushInfo = info;
-      }
-      if (!info || !info.configured || !info.publicKey) {
-        toast('Máy chủ chưa cấu hình thông báo đẩy.', true);
-        return;
-      }
-      var reg = await ensureSwRegistration();
-      if (!reg || !reg.pushManager) {
-        toast('Chưa sẵn sàng service worker. Thử lại sau.', true);
-        return;
-      }
-      var sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: pushUrlBase64ToBytes(info.publicKey)
-        });
-      }
-      var json = subscriptionToJson(sub);
-      if (!json) throw new Error('Không lấy được thông tin đăng ký thông báo.');
-      await api.pushSubscribe(json, pushDeviceLabel());
-      state.pushSubscribed = true;
-      toast('Đã bật thông báo trên thiết bị này');
+      var got = await subscribeThisDevice();
+      await showLocalPushReady(got.reg);
+      var testInfo = null;
+      try { testInfo = await api.pushTest(); }
+      catch (errT) { state.pushError = 'Đã đăng ký nhưng chưa gửi thử được: ' + pushErrText(errT); }
+      toast(testInfo && testInfo.devices ? 'Đã bật thông báo — đã gửi thông báo thử' : 'Đã bật thông báo trên thiết bị này');
     } catch (err) {
+      state.pushError = pushErrText(err);
       fail(err);
     } finally {
       state.pushBusy = false;
+      state.pushDiag = { perm: pushPermNow(), sw: pushSwActive(), sub: state.pushSubscribed };
       paintPushCard();
+      reportPushDiag({ action: 'enable' });
     }
   }
 
@@ -5564,12 +5682,16 @@ import * as api from './api.js';
         try { await sub.unsubscribe(); } catch (err2) { /* bỏ qua */ }
       }
       state.pushSubscribed = false;
+      state.pushError = '';
       toast('Đã tắt thông báo trên thiết bị này');
     } catch (err) {
+      state.pushError = pushErrText(err);
       fail(err);
     } finally {
       state.pushBusy = false;
+      state.pushDiag = { perm: pushPermNow(), sw: pushSwActive(), sub: state.pushSubscribed };
       paintPushCard();
+      reportPushDiag({ action: 'disable' });
     }
   }
 
@@ -5578,23 +5700,42 @@ import * as api from './api.js';
     state.pushBusy = true;
     try {
       var res = await api.pushTest();
+      state.pushError = '';
       toast('Đã gửi thông báo thử' + (res && res.devices > 1 ? ' tới ' + res.devices + ' thiết bị' : ''));
     } catch (err) {
+      state.pushError = 'Gửi thử lỗi: ' + pushErrText(err);
       fail(err);
     } finally {
       state.pushBusy = false;
+      paintPushCard();
+      reportPushDiag({ action: 'test' });
     }
   }
 
   function syncPushOnOpen() {
     if (state.childMode || !pushSupported()) return;
-    try { if (Notification.permission !== 'granted') return; } catch (err) { return; }
+    var perm = pushPermNow();
+    if (perm !== 'granted') return;
     getPushSubscription().then(function (sub) {
-      if (!sub) return null;
-      var json = subscriptionToJson(sub);
-      if (!json) return null;
-      return api.pushSubscribe(json, pushDeviceLabel());
-    }).catch(function () { /* im lặng */ });
+      if (sub) {
+        var json = subscriptionToJson(sub);
+        if (!json) return null;
+        return api.pushSubscribe(json, pushDeviceLabel()).then(function () {
+          state.pushSubscribed = true;
+          return null;
+        });
+      }
+      // Quyền đã cấp nhưng mất đăng ký cục bộ: thử tạo lại và lưu lên máy chủ.
+      return subscribeThisDevice().then(function () { return null; });
+    }).then(function () {
+      if (state.pushSubscribed) {
+        state.pushError = '';
+        paintPushCard();
+      }
+    }).catch(function (err) {
+      state.pushError = pushErrText(err);
+      paintPushCard();
+    });
   }
 
   function openAccount() {
@@ -7453,6 +7594,7 @@ import * as api from './api.js';
         case 'push-on': enablePush(); break;
         case 'push-off': disablePush(); break;
         case 'push-test': testPush(); break;
+        case 'push-refresh': loadPushInfo(); break;
         case 'open-avatar-picker': openAvatarPicker(); break;
         case 'avatar-retry': openAvatarPicker(); break;
         case 'avatar-group':

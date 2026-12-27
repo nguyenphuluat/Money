@@ -1705,6 +1705,12 @@ async function pushSection() {
   t('pushState cần đăng nhập', noAuth.ok !== true && noAuth.code === 'auth', JSON.stringify(noAuth).slice(0, 120));
   const childState = await call({ action: 'pushState', token: tokenC });
   t('tài khoản con không dùng push', childState.ok !== true, JSON.stringify(childState).slice(0, 120));
+  const diagRes = await call({ action: 'pushDiag', token: tokenL, data: { perm: 'granted', ios: true, ua: 'test' } });
+  const diagInfo = await adminPush();
+  const diagLog = (diagInfo.log || []).find(function (x) { return x.kind === 'diag' && x.memberId === 'luat' && x.message.indexOf('"perm":"granted"') !== -1; });
+  t('pushDiag ghi nhật ký chẩn đoán', diagRes.ok === true && !!diagLog, JSON.stringify(diagRes) + ' ' + JSON.stringify(diagLog || null).slice(0, 160));
+  const childDiag = await call({ action: 'pushDiag', token: tokenC, data: { perm: 'granted' } });
+  t('tài khoản con không gửi chẩn đoán push', childDiag.ok !== true, JSON.stringify(childDiag).slice(0, 120));
   const state0 = await call({ action: 'pushState', token: tokenL });
   t('pushState trả cấu hình + public key', state0.ok === true && state0.configured === true && /^[A-Za-z0-9_-]{80,}$/.test(state0.publicKey || ''), JSON.stringify(state0).slice(0, 160));
 

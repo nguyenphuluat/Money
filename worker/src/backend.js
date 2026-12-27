@@ -223,6 +223,7 @@ function handle(body) {
   if (action === 'pushSubscribe') return withLock(function () { return doPushSubscribe(me, body); });
   if (action === 'pushUnsubscribe') return withLock(function () { return doPushUnsubscribe(me, body); });
   if (action === 'pushTest') return withLock(function () { return doPushTest(me, body); });
+  if (action === 'pushDiag') return withLock(function () { return doPushDiag(me, body); });
 
   if (WRITE_ACTIONS[action] === 1) {
     return withLock(function () {
@@ -889,6 +890,16 @@ function doPushUnsubscribe(me, body) {
   if (typeof host.pushRemove !== 'function') return { ok: true, removed: 0 };
   var res = host.pushRemove(me.id, str(body && body.id), str(body && body.endpoint)) || { removed: 0 };
   return { ok: true, removed: Number(res.removed) || 0 };
+}
+
+function doPushDiag(me, body) {
+  if (typeof host.pushLog === 'function') {
+    var data = body && body.data !== undefined ? body.data : {};
+    var text = '';
+    try { text = typeof data === 'string' ? data : JSON.stringify(data); } catch (err) { text = String(data); }
+    host.pushLog('diag', me.id, '', 0, text);
+  }
+  return { ok: true };
 }
 
 function doPushTest(me, body) {
