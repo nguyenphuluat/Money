@@ -230,6 +230,7 @@ function handle(body) {
       var res = dispatch(action, me, body);
       if (!res) res = { ok: true };
       res.v = bumpVersion();
+      notifyUpdatePush(action, me, body, res);
       return res;
     });
   }
@@ -861,6 +862,295 @@ function notifyPush(toIds, title, body, tag, url) {
       tag: str(tag),
       url: str(url) || '#expenses'
     });
+  } catch (err) {
+    Logger.log('[push] ' + String(err && err.message || err));
+  }
+}
+
+function pushActor(me) {
+  return str(me && me.name) || pushName(me && me.id);
+}
+
+var UPDATE_PUSH_SKIP = {
+  addExpense: 1, approve: 1, reject: 1, cancel: 1, urgentPurchase: 1, urgentAck: 1, refundExpense: 1,
+  addChildRequest: 1, approveMany: 1, saveMember: 1, changeChildPassword: 1, setChildPassword: 1,
+  updateAssetPrice: 1
+};
+
+function fmtCardLabel(card) {
+  if (!card) return 'thẻ tín dụng';
+  var parts = [str(card.bank), str(card.name)].filter(Boolean).join(' ');
+  var tail = str(card.last4) ? ' ••••' + str(card.last4) : '';
+  return (parts || 'Thẻ tín dụng') + tail;
+}
+
+// Thông báo cho thành viên còn lại mỗi khi có cập nhật mới (thêm/sửa/xoá/mua/duyệt…).
+function notifyUpdatePush(action, me, body, res) {
+  try {
+    if (UPDATE_PUSH_SKIP[action] === 1) return;
+    if (!res || res.ok === false || res.duplicate === true) return;
+    var actor = pushActor(me);
+    var b = body || {};
+    var title = '';
+    var text = '';
+    var url = '#overview';
+    var tag = 'update-' + action + '-' + str(b.id || b.cardId || b.loanId || b.assetId || b.childId || Date.now());
+    var row = null;
+    var card = null;
+    var asset = null;
+    var req = null;
+    switch (action) {
+      case 'addIncome':
+        row = findIncome(b.id);
+        title = 'Thu nhập mới';
+        text = actor + ' đã thêm khoản thu' + (row ? ': ' + (str(row.note) || 'Thu nhập') + ' · ' + pushMoney(row.amount) : '') ;
+        url = '#income'; tag = 'income-new-' + str(b.id);
+        break;
+      case 'updateIncome':
+        row = findIncome(b.id);
+        title = 'Thu nhập đã cập nhật';
+        text = actor + ' đã sửa khoản thu' + (row ? ': ' + (str(row.note) || 'Thu nhập') + ' · ' + pushMoney(row.amount) : '');
+        url = '#income'; tag = 'income-' + str(b.id) + '-updated';
+        break;
+      case 'deleteIncome':
+        title = 'Đã xoá khoản thu';
+        text = actor + ' đã xoá một khoản thu.';
+        url = '#income'; tag = 'income-' + str(b.id) + '-deleted';
+        break;
+      case 'updateExpense':
+        row = findExpense(b.id);
+        title = 'Khoản chi đã cập nhật';
+        text = actor + ' đã sửa: ' + (row ? str(row.title) + ' · ' + pushMoney(row.amount) : 'một khoản chi');
+        url = '#expenses'; tag = 'expense-' + str(b.id) + '-updated';
+        break;
+      case 'purchase':
+        row = findExpense(b.id);
+        title = 'Đã mua khoản chi';
+        text = actor + ' đã mua: ' + (row ? str(row.title) + ' · ' + pushMoney(row.amount) : 'một khoản chi');
+        url = '#expenses'; tag = 'expense-' + str(b.id) + '-purchased';
+        break;
+      case 'unpurchaseExpense':
+        row = findExpense(b.id);
+        title = 'Khoản chi chưa mua';
+        text = actor + ' đã chuyển lại chưa mua: ' + (row ? str(row.title) + ' · ' + pushMoney(row.amount) : 'một khoản chi');
+        url = '#expenses'; tag = 'expense-' + str(b.id) + '-unpurchased';
+        break;
+      case 'deleteExpense':
+        title = 'Đã xoá khoản chi';
+        text = actor + ' đã xoá một khoản chi.';
+        url = '#expenses'; tag = 'expense-' + str(b.id) + '-deleted';
+        break;
+      case 'saveCreditCard':
+        card = (res && res.card) || nfFind('creditCards', b.id);
+        title = b.id ? 'Thẻ tín dụng đã cập nhật' : 'Thẻ tín dụng mới';
+        text = actor + ' đã ' + (b.id ? 'cập nhật ' : 'thêm ') + fmtCardLabel(card);
+        url = '#cards'; tag = 'card-' + str(card && card.id || b.id) + (b.id ? '-updated' : '-new');
+        break;
+      case 'deleteCreditCard':
+        title = 'Đã xoá thẻ tín dụng';
+        text = actor + ' đã xoá một thẻ tín dụng.';
+        url = '#cards'; tag = 'card-' + str(b.cardId || b.id) + '-deleted';
+        break;
+      case 'addCardCredit':
+        card = nfFind('creditCards', b.cardId || b.id);
+        title = 'Ghi có thẻ tín dụng';
+        text = actor + ' đã ghi có ' + pushMoney(b.amount) + ' vào ' + fmtCardLabel(card);
+        url = '#cards'; tag = 'card-' + str(b.id) + '-credit';
+        break;
+      case 'payCreditCardStatement':
+        card = nfFind('creditCards', b.cardId || b.id);
+        title = 'Đã trả sao kê thẻ';
+        text = actor + ' đã ghi trả sao kê ' + fmtCardLabel(card) +
+          (res && Number(res.count) > 0 ? ' · ' + Number(res.count) + ' khoản · ' + pushMoney(res.amount) : '');
+        url = '#cards'; tag = 'card-' + str(b.cardId || b.id) + '-paid-' + str((res && res.cardPaidAt) || b.date);
+        break;
+      case 'addLoan':
+        row = (res && res.loan) || findLoan(b.id);
+        title = str(row && row.type) === 'borrow' ? 'Khoản vay mới' : 'Cho vay mới';
+        text = actor + ': ' + (row ? (str(row.type) === 'borrow' ? 'Vay ' : 'Cho vay ') + str(row.person) + ' · ' + pushMoney(row.amount) : 'khoản vay mới');
+        url = '#loans'; tag = 'loan-new-' + str(b.id);
+        break;
+      case 'updateLoan':
+        row = findLoan(b.id);
+        title = 'Khoản vay đã cập nhật';
+        text = actor + ': ' + (row ? (str(row.type) === 'borrow' ? 'Vay ' : 'Cho vay ') + str(row.person) + ' · ' + pushMoney(row.amount) : 'đã sửa khoản vay');
+        url = '#loans'; tag = 'loan-' + str(b.id) + '-updated';
+        break;
+      case 'deleteLoan':
+        title = 'Đã xoá khoản vay';
+        text = actor + ' đã xoá một khoản vay.';
+        url = '#loans'; tag = 'loan-' + str(b.id) + '-deleted';
+        break;
+      case 'addLoanPayment':
+        row = findLoan(b.loanId);
+        title = str(row && row.type) === 'borrow' ? 'Đã trả nợ' : 'Đã thu nợ';
+        text = actor + ': ' + (row ? str(row.person) : 'khoản vay') + ' · ' + pushMoney(b.amount);
+        url = '#loans'; tag = 'loan-' + str(b.loanId) + '-pay-' + str(b.id);
+        break;
+      case 'deleteLoanPayment':
+        title = 'Đã xoá lần trả vay';
+        text = actor + ' đã xoá một lần trả/thu nợ.';
+        url = '#loans'; tag = 'loan-pay-' + str(b.id) + '-deleted';
+        break;
+      case 'saveLoanInterest':
+        title = 'Lãi vay đã cập nhật';
+        text = actor + ' đã cập nhật lãi vay' + (b.amount ? ' · ' + pushMoney(b.amount) : '');
+        url = '#loans'; tag = 'loan-interest-' + str(b.id || b.loanId) + '-saved';
+        break;
+      case 'deleteLoanInterest':
+        title = 'Đã xoá lãi vay';
+        text = actor + ' đã xoá một khoản lãi vay.';
+        url = '#loans'; tag = 'loan-interest-' + str(b.id) + '-deleted';
+        break;
+      case 'saveBudgets':
+        title = 'Ngân sách đã cập nhật';
+        text = actor + ' đã cập nhật ngân sách chi tiêu.';
+        url = '#overview'; tag = 'budgets-' + str(b.month || Date.now());
+        break;
+      case 'saveAsset':
+        asset = (res && res.asset) || nfAssetById(b.id);
+        title = b.id ? 'Tài sản đã cập nhật' : 'Tài sản mới';
+        text = actor + ' đã ' + (b.id ? 'cập nhật ' : 'thêm ') + (asset ? str(asset.name) : 'tài sản');
+        url = '#assets'; tag = 'asset-' + str(asset && asset.id || b.id) + (b.id ? '-updated' : '-new');
+        break;
+      case 'deleteAsset':
+        title = 'Đã xoá tài sản';
+        text = actor + ' đã xoá một tài sản.';
+        url = '#assets'; tag = 'asset-' + str(b.id) + '-deleted';
+        break;
+      case 'requestAssetUndo':
+        title = 'Yêu cầu hoàn tác giao dịch tài sản';
+        text = actor + ' đã gửi yêu cầu hoàn tác một giao dịch tài sản.';
+        url = '#assets'; tag = 'asset-undo-' + str(b.id || Date.now());
+        break;
+      case 'adjustAssetQuantity':
+        asset = (res && res.asset) || nfAssetById(b.assetId);
+        title = 'Tài sản đã điều chỉnh';
+        text = actor + ' đã điều chỉnh ' + (asset ? str(asset.name) : 'tài sản') + (asset ? ' · số lượng ' + num(asset.quantity) : '');
+        url = '#assets'; tag = 'asset-' + str(b.assetId) + '-adjust';
+        break;
+      case 'saveAssetTrade':
+        row = (res && res.trade) || null;
+        asset = row ? nfAssetById(row.assetId) : nfAssetById(b.assetId);
+        title = 'Giao dịch tài sản mới';
+        text = actor + ' đã tạo giao dịch ' + (asset ? str(asset.name) : 'tài sản') + (row ? ' · SL ' + num(row.quantity) : '');
+        url = '#assets'; tag = 'trade-' + str(row && row.id || Date.now()) + '-new';
+        break;
+      case 'updateAssetTrade':
+        row = (res && res.trade) || nfFind('assetTrades', b.id);
+        asset = row ? nfAssetById(row.assetId) : null;
+        title = 'Giao dịch tài sản đã sửa';
+        text = actor + ' đã sửa giao dịch ' + (asset ? str(asset.name) : 'tài sản') + (row ? ' · SL ' + num(row.quantity) : '');
+        url = '#assets'; tag = 'trade-' + str(b.id) + '-updated';
+        break;
+      case 'approveAssetTrade':
+        row = (res && res.trade) || nfFind('assetTrades', b.id);
+        title = row && str(row.status) === 'approved' ? 'Giao dịch tài sản đã được duyệt' : 'Đã đồng ý giao dịch tài sản';
+        text = actor + (row && str(row.status) === 'approved' ? ' đã duyệt giao dịch tài sản.' : ' đã đồng ý giao dịch tài sản.');
+        url = '#assets'; tag = 'trade-' + str(b.id) + (row && str(row.status) === 'approved' ? '-approved' : '-agreed');
+        break;
+      case 'completeAssetTrade':
+        row = (res && res.trade) || nfFind('assetTrades', b.id);
+        asset = row ? nfAssetById(row.assetId) : null;
+        title = 'Giao dịch tài sản đã hoàn tất';
+        text = actor + ' đã hoàn tất giao dịch ' + (asset ? str(asset.name) : 'tài sản') + (row ? ' · SL ' + num(row.quantity) : '');
+        url = '#assets'; tag = 'trade-' + str(b.id) + '-done';
+        break;
+      case 'ackAssetUrgent':
+        title = b.ok ? 'Đã xác nhận giao dịch gấp' : 'Có phản hồi giao dịch gấp';
+        text = actor + (b.ok ? ' đã xác nhận giao dịch tài sản gấp.' : ' đã phản đối giao dịch tài sản gấp.');
+        url = '#assets'; tag = 'trade-' + str(b.id) + '-ack';
+        break;
+      case 'rejectAssetTrade':
+        title = 'Giao dịch tài sản bị từ chối';
+        text = actor + ' đã từ chối một giao dịch tài sản' + (b.reason ? ' — ' + str(b.reason) : '');
+        url = '#assets'; tag = 'trade-' + str(b.id) + '-rejected';
+        break;
+      case 'cancelAssetTrade':
+        title = 'Giao dịch tài sản đã huỷ';
+        text = actor + ' đã huỷ một giao dịch tài sản.';
+        url = '#assets'; tag = 'trade-' + str(b.id) + '-cancelled';
+        break;
+      case 'approveChildRequest':
+        req = (res && res.request) || nfFindRequest(b.id);
+        title = req && str(req.status) === 'approved' ? 'Yêu cầu của con đã được duyệt' : 'Đã đồng ý yêu cầu của con';
+        text = actor + ': ' + (req ? str(req.title) + ' · ' + pushMoney(req.amount) : 'yêu cầu mua cho con');
+        url = '#children'; tag = 'childreq-' + str(b.id) + '-approved';
+        break;
+      case 'urgentChildRequest':
+        req = (res && res.request) || nfFindRequest(b.id);
+        title = 'Yêu cầu gấp cho con';
+        text = actor + ': ' + (req ? str(req.title) + ' · ' + pushMoney(req.amount) : 'yêu cầu mua gấp cho con');
+        url = '#children'; tag = 'childreq-' + str(b.id) + '-urgent';
+        break;
+      case 'ackChildUrgent':
+        title = b.ok ? 'Đã xác nhận yêu cầu gấp của con' : 'Có phản hồi yêu cầu gấp của con';
+        text = actor + (b.ok ? ' đã xác nhận yêu cầu gấp cho con.' : ' đã phản đối yêu cầu gấp cho con.');
+        url = '#children'; tag = 'childreq-' + str(b.id) + '-ack';
+        break;
+      case 'completeChildRequest':
+        req = (res && res.request) || nfFindRequest(b.id);
+        title = 'Yêu cầu của con đã được mua';
+        text = actor + ': ' + (req ? str(req.title) + ' · ' + pushMoney(req.amount) : 'đã mua cho con');
+        url = '#children'; tag = 'childreq-' + str(b.id) + '-done';
+        break;
+      case 'rejectChildRequest':
+        req = (res && res.request) || nfFindRequest(b.id);
+        title = 'Yêu cầu của con bị từ chối';
+        text = actor + ': ' + (req ? str(req.title) + ' · ' + pushMoney(req.amount) : 'yêu cầu mua cho con') + (b.reason ? ' — ' + str(b.reason) : '');
+        url = '#children'; tag = 'childreq-' + str(b.id) + '-rejected';
+        break;
+      case 'cancelChildRequest':
+        req = (res && res.request) || nfFindRequest(b.id);
+        title = 'Yêu cầu của con đã huỷ';
+        text = actor + ': ' + (req ? str(req.title) + ' · ' + pushMoney(req.amount) : 'yêu cầu mua cho con');
+        url = '#children'; tag = 'childreq-' + str(b.id) + '-cancelled';
+        break;
+      case 'requestChildRefund':
+        req = (res && res.request) || nfFindRequest(b.id);
+        title = 'Yêu cầu hoàn tiền cho con';
+        text = actor + ': ' + (req ? str(req.title) + ' · ' + pushMoney(req.amount) : 'yêu cầu hoàn tiền');
+        url = '#children'; tag = 'childreq-' + str(b.id) + '-refund';
+        break;
+      case 'confirmChildRefund':
+        req = (res && res.request) || nfFindRequest(b.id);
+        title = 'Đã hoàn tiền cho con';
+        text = actor + ': ' + (req ? str(req.title) + ' · ' + pushMoney(req.amount) : 'đã hoàn tiền');
+        url = '#children'; tag = 'childreq-' + str(b.id) + '-refunded';
+        break;
+      case 'addContribution':
+        row = (res && res.contribution) || null;
+        title = 'Khoản đóng góp mới';
+        text = actor + ' đã gửi đóng góp' + (row ? ' · ' + pushMoney(row.amount) : '');
+        url = '#children'; tag = 'contribution-' + str(row && row.id || Date.now()) + '-new';
+        break;
+      case 'confirmContribution':
+        row = (res && res.contribution) || nfFind('contributions', b.id);
+        title = row && str(row.status) === 'received' ? 'Đã nhận đóng góp' : 'Đã đồng ý khoản đóng góp';
+        text = actor + (row ? ': ' + pushMoney(row.amount) : ' đã xác nhận khoản đóng góp.');
+        url = '#children'; tag = 'contribution-' + str(b.id) + '-confirmed';
+        break;
+      case 'saveAllowance':
+        row = (res && res.allowance) || null;
+        title = 'Hạn mức mới cho con';
+        text = actor + ' đã cấp hạn mức' + (row ? ' · ' + pushMoney(row.amount) + (str(row.label) ? ' (' + str(row.label) + ')' : '') : '');
+        url = '#children'; tag = 'allowance-' + str(row && row.id || Date.now()) + '-new';
+        break;
+      case 'saveChild':
+        row = (res && res.child) || null;
+        title = 'Tài khoản con mới';
+        text = actor + ' đã tạo tài khoản cho ' + (row ? str(row.name) : 'con');
+        url = '#children'; tag = 'child-' + str(row && row.id || Date.now()) + '-new';
+        break;
+      case 'setChildActive':
+        row = (res && res.child) || nfChildById(b.id);
+        title = 'Tài khoản con đã cập nhật';
+        text = actor + ' đã ' + (b.active ? 'mở lại' : 'tạm khoá') + ' tài khoản của ' + (row ? str(row.name) : 'con');
+        url = '#children'; tag = 'child-' + str(b.id) + '-active';
+        break;
+    }
+    if (!title) return;
+    notifyPush(otherMemberIds(me.id), title, text, tag, url);
   } catch (err) {
     Logger.log('[push] ' + String(err && err.message || err));
   }

@@ -5518,7 +5518,7 @@ import * as api from './api.js';
       ? '<div class="form-note is-bad">' + icon('alert', 16) + '<span>Quyền thông báo đã được cấp nhưng thiết bị này <b>chưa đăng ký nhận thông báo</b>. Chạm nút bên dưới để hoàn tất.</span></div>'
       : '';
     return grantedNote +
-      '<p class="card-sub">Bật để nhận thông báo yêu cầu chi mới, duyệt/từ chối, chi gấp, hoàn tiền, nhắc hạn khoản vay/sao kê thẻ và tổng kết tháng… kể cả khi đã đóng app.</p>' +
+      '<p class="card-sub">Bật để nhận thông báo mọi cập nhật mới trong sổ (yêu cầu chi, duyệt/từ chối, chi gấp, hoàn tiền, thu nhập, thẻ, khoản vay, tài sản, con…) và nhắc hạn khoản vay/sao kê thẻ/tổng kết tháng, kể cả khi đã đóng app.</p>' +
       (state.pushError ? '<p class="req-note is-bad">' + icon('alert', 15) + '<span>Lỗi: ' + esc(state.pushError) + '</span></p>' : '') +
       '<button class="btn btn--primary btn--block" type="button" data-act="push-on" style="margin-top:10px">' + icon('bell', 17) + (perm === 'granted' ? 'Bật lại thông báo trên thiết bị này' : 'Bật thông báo trên thiết bị này') + '</button>' +
       '<button class="btn btn--ghost btn--block" type="button" data-act="push-refresh" style="margin-top:8px">Kiểm tra lại trạng thái</button>' +

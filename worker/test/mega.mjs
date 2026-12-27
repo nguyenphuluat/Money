@@ -1796,6 +1796,7 @@ async function pushSection() {
   await call({ action: 'addLoan', token: tokenL, id: 'push-loan-over', type: 'lend', person: 'Dũng', amount: 300000, date: '2030-01-01', dueDate: '2030-02-27' });
   await call({ action: 'addLoan', token: tokenL, id: 'push-loan-paid', type: 'lend', person: 'Em', amount: 200000, date: '2030-02-01', dueDate: '2030-03-01' });
   await call({ action: 'addLoanPayment', token: tokenL, loanId: 'push-loan-paid', amount: 200000, date: '2030-02-10' });
+  await adminPush('?clear=1');
   const rem1 = await runReminders('2030-03-01');
   const out1 = await pendingPush('');
   const loanT3 = byTag(out1, 'loan-push-loan-t3-2030-03-04-t3');
@@ -1823,6 +1824,7 @@ async function pushSection() {
   await call({ action: 'purchase', token: tokenL, id: 'push-card-exp', paymentMethod: 'credit', cardId: remCardId });
   const expCycleSet = await call({ action: 'updateExpense', token: tokenL, id: 'push-card-exp', title: 'Mua Push Card', amount: 250000, category: 'shopping', reason: 'test nhắc thẻ', cardCycle: '2030-03-15' });
   t('gắn kỳ sao kê cho khoản thẻ test', !!remCardId && expCycleSet.ok === true, JSON.stringify(expCycleSet).slice(0, 120));
+  await adminPush('?clear=1');
   const remC1 = await runReminders('2030-03-15');
   const outC1 = await pendingPush('');
   const closeTag = 'card-close-' + remCardId + '-2030-03-15';
@@ -1834,6 +1836,7 @@ async function pushSection() {
   const remC1b = await runReminders('2030-03-15');
   const outC1b = await pendingPush('');
   t('không gửi trùng nhắc thẻ cùng ngày', remC1b.queued === 0 && outC1b.length === outC1.length, JSON.stringify(remC1b));
+  await adminPush('?clear=1');
   const remC2 = await runReminders('2030-03-16');
   const outC2 = await pendingPush('');
   const dueTag = 'card-due-' + remCardId + '-2030-03';
@@ -1853,6 +1856,7 @@ async function pushSection() {
   const tzList = await call({ action: 'list', token: tokenL });
   const tzRow = (tzList.expenses || []).find(function (x) { return x.id === 'push-tz-exp'; });
   t('mốc ISO 17:30Z = 00:30 giờ +7 -> ngày 15/04', tzSet.ok === true && !!tzRow && tzRow.purchasedAt === '2030-04-15', JSON.stringify(tzRow && tzRow.purchasedAt) + ' ' + JSON.stringify(tzSet).slice(0, 140));
+  await adminPush('?clear=1');
   const remTz = await runReminders('2030-04-15');
   const outTz = await pendingPush('');
   t('khoản mua 00:30 giờ +7 ngày chốt 15 thuộc kỳ sau, không báo chốt ngày 15', remTz.ok === true && byTag(outTz, 'card-close-' + remCardId + '-2030-04-15').length === 0, JSON.stringify(remTz) + ' ' + JSON.stringify(byTag(outTz, 'card-close-' + remCardId + '-2030-04-15')).slice(0, 200));
@@ -1867,6 +1871,32 @@ async function pushSection() {
   const tzLoan = byTag(outDef, 'loan-push-loan-tz-' + tzToday + '-due');
   const sameBkkDay = bkkOf(Date.now()) === tzToday;
   t('nhắc mặc định lấy ngày hôm nay theo +7', remDefRes.json && remDefRes.json.ok === true && (!sameBkkDay || tzLoan.length === 1), JSON.stringify(remDefRes.json) + ' ' + JSON.stringify(tzLoan).slice(0, 180));
+  await adminPush('?clear=1');
+
+  // Thông báo cập nhật mới: thu nhập, sửa/mua khoản chi, đồng ý yêu cầu, thẻ tín dụng.
+  const addIncPush = await call({ action: 'addIncome', token: tokenL, id: 'push-inc-1', amount: 1230000, date: '2030-03-01', member: 'luat', note: 'Lương test', category: 'salary' });
+  const incOut = await pendingPush('Thu nhập mới');
+  t('thu nhập mới báo thành viên còn lại', addIncPush.ok === true && incOut.length === 1 && incOut[0].payload.to.join(',') === 'thuong' && incOut[0].payload.body.indexOf('Lương test') !== -1 && incOut[0].payload.url === '#income', JSON.stringify(incOut).slice(0, 220));
+  await adminPush('?clear=1');
+  await call({ action: 'addExpense', token: tokenL, id: 'push-upd-1', title: 'Sửa test', amount: 50000, category: 'food', reason: 'test sửa' });
+  await adminPush('?clear=1');
+  const updRes = await call({ action: 'updateExpense', token: tokenL, id: 'push-upd-1', title: 'Sửa test 2', amount: 60000, category: 'food', reason: 'test sửa' });
+  const updOut = await pendingPush('Khoản chi đã cập nhật');
+  t('sửa khoản chi báo thành viên còn lại', updRes.ok === true && updOut.length === 1 && updOut[0].payload.to.join(',') === 'thuong' && updOut[0].payload.body.indexOf('Sửa test 2') !== -1 && updOut[0].payload.tag === 'expense-push-upd-1-updated', JSON.stringify(updOut).slice(0, 240));
+  await call({ action: 'approve', token: tokenT, id: 'push-upd-1' });
+  await adminPush('?clear=1');
+  const buyRes = await call({ action: 'purchase', token: tokenL, id: 'push-upd-1', paymentMethod: 'cash' });
+  const buyOut = await pendingPush('Đã mua khoản chi');
+  t('mua khoản chi báo thành viên còn lại', buyRes.ok === true && buyOut.length === 1 && buyOut[0].payload.to.join(',') === 'thuong' && buyOut[0].payload.tag === 'expense-push-upd-1-purchased', JSON.stringify(buyOut).slice(0, 220));
+  await call({ action: 'addExpense', token: tokenL, id: 'push-appr-1', title: 'Duyệt test', amount: 30000, category: 'food', reason: 'test duyệt' });
+  await adminPush('?clear=1');
+  const apprRes = await call({ action: 'approve', token: tokenT, id: 'push-appr-1' });
+  const apprOut = await pendingPush('Yêu cầu chi đã được duyệt');
+  t('đồng ý yêu cầu báo người gửi', apprRes.ok === true && apprRes.approved === true && apprOut.length === 1 && apprOut[0].payload.to.join(',') === 'luat' && apprOut[0].payload.tag === 'expense-push-appr-1-approved', JSON.stringify(apprOut).slice(0, 220));
+  await adminPush('?clear=1');
+  const cardRes2 = await call({ action: 'saveCreditCard', token: tokenL, bank: 'PushBank', name: 'Thẻ mới', last4: '1234', statementDay: 10, dueDay: 20 });
+  const cardOut = await pendingPush('Thẻ tín dụng');
+  t('thêm thẻ mới báo thành viên còn lại', cardRes2.ok === true && cardOut.length === 1 && cardOut[0].payload.to.join(',') === 'thuong' && cardOut[0].payload.body.indexOf('1234') !== -1 && cardOut[0].payload.url === '#cards', JSON.stringify(cardOut).slice(0, 220));
   await adminPush('?clear=1');
 
   // Gửi thử + huỷ đăng ký.
